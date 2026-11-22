@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### A broken view no longer takes the dashboard down
+
+A single malformed entry used to throw inside `generate()` and replace the whole dashboard with the Error card —
+every view lost, and the message pointed at an internal line instead of the config. Three cases are now skipped and
+named in the console instead:
+
+- a view without `sections` (`views: { energy: { title: … } }`, or `cards:` written at view level the way a plain
+  HA dashboard does it),
+- a section written as `false`, `0` or a string (`bonbon_security: false`),
+- a built-in view switched off as a value, `views: { bonbon_home: false }` / `views: { bonbon_area: false }`.
+
+`upgradeConfig` resolves its sections through a guard now, so the back-compat mappings never assume `bonbon_home`
+and `bonbon_area` still exist.
+
+### Weather forecast actually renders for a migrated config
+
+`show_forecast: true` and `show_weather_card: true` were passed through to the weather card's `forecast_type` as the
+boolean `true`. Home Assistant validates that field against `daily | hourly | twice_daily`, so the forecast
+subscription was rejected and the card rendered without a forecast. Both options now normalise to `'daily'` — the
+same fallback HA's own weather card editor uses. The deprecation notice names `forecast_type: daily` in its
+replacement text, and `show_forecast: false` no longer produces the nonsense hint "put the label `forecast_false`
+on the weather entity".
+
+### Smaller fixes
+
+- `getColorsFromColor` returns non-hex input unchanged. A malformed accent colour (`#zzz`) used to become
+  `hsl(NaN, NaN%, NaN%)` and silently stripped the accent colour from every card.
+- A floor without a `level` no longer renders the literal icon `mdi:home-floor-undefined`.
+- Removed an unused `prev_margin_var` the view transform computed per section.
+
 ## 3.1.0-beta.6 — 2026-11-20
 
 ### Deprecation hints: rendered code and accurate replacements

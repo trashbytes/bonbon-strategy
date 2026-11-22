@@ -43,6 +43,10 @@ function hexToRGB(hex) {
   return { r: r / 255, g: g / 255, b: b / 255 };
 }
 
+// `parseInt` on a malformed hex returns NaN, which silently became `hsl(NaN, NaN%, NaN%)` and stripped the accent
+// colour from every card. Only well-formed values are accepted here; callers fall back to the raw string.
+const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+
 function rgbToLAB(rgb) {
   let r = rgb.r > 0.04045 ? Math.pow((rgb.r + 0.055) / 1.055, 2.4) : rgb.r / 12.92;
   let g = rgb.g > 0.04045 ? Math.pow((rgb.g + 0.055) / 1.055, 2.4) : rgb.g / 12.92;
@@ -133,6 +137,12 @@ function rgbToHSL(rgb) {
 
 export function getColorsFromColor(color, isDark) {
   const step = isDark ? 8 : 3;
+
+  // An unusable value has to survive untouched: returning `hsl(NaN, NaN%, NaN%)` would silently blank the accent
+  // colour everywhere. A named CSS colour therefore stays exactly what the user wrote.
+  if (typeof color !== 'string' || !HEX_COLOR_PATTERN.test(color)) {
+    return { activeColor: color, lightColor: color, mediumColor: color, shadeColor: color };
+  }
 
   const rgb = hexToRGB(color);
   const lab = rgbToLAB(rgb);
@@ -377,62 +387,83 @@ export function upgradeConfig(config) {
     return value === entry ? [] : value;
   };
 
-  const bonbon_weather = config.views.bonbon_home.sections.bonbon_weather;
-  if (bonbon_weather.show_weather_card) {
+  // `views.bonbon_home: false` / `views.bonbon_area: false` is the obvious way to switch a built-in view off,
+  // and it is what an empty YAML node leaves behind. The mappings below must not assume the section exists —
+  // doing so took the whole dashboard down with a TypeError instead of just skipping the upgrade.
+  const viewSection = (viewKey, sectionKey) => {
+    const view = config?.views?.[viewKey];
+    if (!isObject(view)) {
+      return null;
+    }
+    const sections = view.sections;
+    if (!isObject(sections)) {
+      return null;
+    }
+    const section = sections[sectionKey];
+    return isObject(section) ? section : null;
+  };
+
+  const bonbon_weather = viewSection('bonbon_home', 'bonbon_weather');
+  if (bonbon_weather && bonbon_weather.show_weather_card) {
     bonbon_weather.cards = bonbon_weather.weather_entity_id
       ? bonbon_weather.weather_entity_id == 'auto'
         ? 'weather.*'
         : bonbon_weather.weather_entity_id || bonbon_weather.cards
       : 'weather.*';
-    bonbon_weather.show_forecast = bonbon_weather.show_weather_card || bonbon_weather.show_forecast;
-  } else if (bonbon_weather.weather_entity_id) {
+    // `show_forecast` is passed through to the weather card's `forecast_type`, which HA validates against
+    // `daily | hourly | twice_daily` (a `true` there makes the card's forecast subscription fail, so the card
+    // renders without a forecast). The boolean form is HA's old "yes, show me a forecast" and the editor maps it
+    // to `daily`; this keeps the same shape.
+    const forecast = bonbon_weather.show_weather_card || bonbon_weather.show_forecast;
+    bonbon_weather.show_forecast = forecast === true ? 'daily' : forecast;
+  } else if (bonbon_weather && bonbon_weather.weather_entity_id) {
     // `weather_entity_id` used to pick the entity of the minified weather separator. The section's name, icon and
     // `show_if_empty` are defaults in `defaultConfig` now — mapping them here again would override user config.
     bonbon_weather.separator_buttons =
       bonbon_weather.weather_entity_id == 'auto' ? 'weather.*' : bonbon_weather.weather_entity_id;
   }
 
-  const bonbon_areas = config.views.bonbon_home.sections.bonbon_areas;
-  if (bonbon_areas.show_temperature === false) {
+  const bonbon_areas = viewSection('bonbon_home', 'bonbon_areas');
+  if (bonbon_areas && bonbon_areas.show_temperature === false) {
     bonbon_areas.inline_buttons = withoutEntry(bonbon_areas.inline_buttons, 'area.temperature_entity_id');
   }
-  if (bonbon_areas.show_humidity === false) {
+  if (bonbon_areas && bonbon_areas.show_humidity === false) {
     bonbon_areas.inline_buttons = withoutEntry(bonbon_areas.inline_buttons, 'area.humidity_entity_id');
   }
-  if (bonbon_areas.show_co2 === false) {
+  if (bonbon_areas && bonbon_areas.show_co2 === false) {
     bonbon_areas.inline_buttons = withoutEntry(
       bonbon_areas.inline_buttons,
       'sensor.*[device_class=carbon_dioxide][unit_of_measurement=ppm]',
     );
   }
-  if (bonbon_areas.show_floor_lights_toggle !== undefined) {
+  if (bonbon_areas && bonbon_areas.show_floor_lights_toggle !== undefined) {
     bonbon_areas.separator_combine_lights = bonbon_areas.show_floor_lights_toggle;
     if (bonbon_areas.separator_combine_lights === false) {
       bonbon_areas.separator_buttons = false;
     }
   }
-  if (bonbon_areas.show_area_lights_toggle !== undefined) {
+  if (bonbon_areas && bonbon_areas.show_area_lights_toggle !== undefined) {
     bonbon_areas.sub_combine_lights = bonbon_areas.show_area_lights_toggle;
     if (bonbon_areas.sub_combine_lights === false) {
       bonbon_areas.sub_buttons = false;
     }
   }
 
-  const bonbon_environment = config.views.bonbon_area.sections.bonbon_environment;
-  if (bonbon_environment.show_temperature === false) {
+  const bonbon_environment = viewSection('bonbon_area', 'bonbon_environment');
+  if (bonbon_environment && bonbon_environment.show_temperature === false) {
     bonbon_environment.cards = withoutEntry(bonbon_environment.cards, 'area.temperature_entity_id');
   }
-  if (bonbon_environment.show_humidity === false) {
+  if (bonbon_environment && bonbon_environment.show_humidity === false) {
     bonbon_environment.cards = withoutEntry(bonbon_environment.cards, 'area.humidity_entity_id');
   }
-  if (bonbon_environment.show_co2 === false) {
+  if (bonbon_environment && bonbon_environment.show_co2 === false) {
     bonbon_environment.cards = withoutEntry(
       bonbon_environment.cards,
       'sensor.*[device_class=carbon_dioxide][unit_of_measurement=ppm]',
     );
   }
-  const bonbon_lights = config.views.bonbon_area.sections.bonbon_lights;
-  if (bonbon_lights.show_area_lights_toggle !== undefined) {
+  const bonbon_lights = viewSection('bonbon_area', 'bonbon_lights');
+  if (bonbon_lights && bonbon_lights.show_area_lights_toggle !== undefined) {
     bonbon_lights.separator_combine_lights = bonbon_lights.show_area_lights_toggle;
 
     if (bonbon_lights.separator_combine_lights === false) {
@@ -476,8 +507,11 @@ const deprecatedSectionOptions = {
     `\`'binary_sensor.*[section=${sectionKey}]'\`, both of type \`custom:mini-graph-card\``,
   show_forecast: (sectionKey, value) =>
     value === true
-      ? `replace it with a \`card_variants\` entry \`'weather.*[section=${sectionKey}]'\` with \`show_forecast: true\``
-      : `put the label \`forecast_${value}\` on the weather entity — that variant ships and wins over the section`,
+      ? `replace it with a \`card_variants\` entry \`'weather.*[section=${sectionKey}]'\` with ` +
+        '`show_forecast: true` and `forecast_type: daily`'
+      : value === false
+        ? 'no effect, so this line can be deleted — the section only shows a forecast when `cards: weather.*` is set'
+        : `put the label \`forecast_${value}\` on the weather entity — that variant ships and wins over the section`,
   show_weather_card: () => 'replace it with `cards: weather.*` in that section',
   weather_entity_id: () => 'put the entity in `separator_buttons` (minified separator) or `cards` (full card)',
   show_temperature: (sectionKey, value) => describeHiddenEntry(sectionKey, value, 'area.temperature_entity_id'),

@@ -510,7 +510,7 @@ Currently deprecated:
 | --- | --- |
 | `actions` | a `card_variants` entry with `tap_action` / `button_action` (see above) |
 | `show_graphs` (section option) | two `card_variants` entries, `'sensor.*[section=<key>]'` and `'binary_sensor.*[section=<key>]'`, both `type: custom:mini-graph-card` |
-| `show_forecast` (section option) | a `card_variants` entry `'weather.*[section=<key>]'` with `show_forecast: true`; for `daily`/`hourly` the shipped label variants (`forecast_daily`, `forecast_hourly`) win over the section instead |
+| `show_forecast` (section option) | a `card_variants` entry `'weather.*[section=<key>]'` with `show_forecast: true` and `forecast_type: daily` (`hourly`/`twice_daily` for the other periods); for `daily`/`hourly` the shipped label variants (`forecast_daily`, `forecast_hourly`) win over the section instead. `show_forecast: false` is a no-op — the section only renders a forecast when `cards: weather.*` is set |
 | `show_weather_card` | `cards: weather.*` in that section |
 | `weather_entity_id` | the entity in `separator_buttons` (minified separator) or `cards` (full card) |
 | `show_temperature` / `show_humidity` / `show_co2` | only `false` has an effect: delete the line and drop the entry (`area.temperature_entity_id`, `area.humidity_entity_id`, the CO2 selector) from `inline_buttons` (areas) resp. `cards` (environment). `true` is the shipped default, so the line can simply go |

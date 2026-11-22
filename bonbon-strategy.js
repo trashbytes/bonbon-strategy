@@ -68,7 +68,11 @@ const applySectionSugars = (config, userVariants = {}) => {
       show_forecast: true,
     };
     // `show_weather_card: true` used to render a forecast without choosing a type, let Home Assistant decide.
-    if (forecastType) {
+    // HA only accepts `daily | hourly | twice_daily` as `forecast_type`, so a boolean has to be normalised —
+    // `true` means "daily" here, exactly what HA's own weather card editor falls back to.
+    if (forecastType === true) {
+      genericTemplate.forecast_type = 'daily';
+    } else if (forecastType) {
       genericTemplate.forecast_type = forecastType;
     }
     templates['weather.*'] = genericTemplate;
@@ -400,7 +404,9 @@ export class BonbonStrategy {
       }
 
       const accentColor = config.styles.primary_accent_color;
-      const isHexAccentColor = typeof accentColor === 'string' && accentColor.includes('#');
+      // Only a well-formed hex value goes through the colour math; anything else (a named colour, a variable) is
+      // passed through untouched instead of turning into `hsl(NaN, NaN%, NaN%)`.
+      const isHexAccentColor = typeof accentColor === 'string' && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(accentColor);
 
       config.styles.primary_accent_color_light = isHexAccentColor
         ? getColorsFromColor(accentColor, false).activeColor
@@ -470,9 +476,19 @@ export class BonbonStrategy {
       });
 
       const expandedViews = { ...config.views };
-      const areaSectionConfig = { ...expandedViews.bonbon_home.sections.bonbon_areas };
+      // A built-in view switched off with `bonbon_home: false` / `bonbon_area: false` (or left as an empty YAML
+      // node) arrives as a non-object. Reading `.disabled`/`.sections` off it threw and took the whole dashboard
+      // down, so both built-ins are normalised to a view object up front.
+      const asView = (view) => (isPlainObject(view) ? view : { disabled: true });
+      const homeViewConfig = asView(expandedViews.bonbon_home);
+      const areaViewSectionSource = asView(expandedViews.bonbon_area);
+      expandedViews.bonbon_home = homeViewConfig;
+      expandedViews.bonbon_area = areaViewSectionSource;
+
+      const homeSections = isPlainObject(homeViewConfig.sections) ? homeViewConfig.sections : {};
+      const areaSectionConfig = { ...(isPlainObject(homeSections.bonbon_areas) ? homeSections.bonbon_areas : {}) };
       // Area cards navigate into the area views, so without them they must not link anywhere.
-      const areaViewsEnabled = !expandedViews.bonbon_area.disabled;
+      const areaViewsEnabled = !areaViewSectionSource.disabled;
 
       const _floors = Object.values({
         ...(hass.floors || {}),
@@ -492,8 +508,13 @@ export class BonbonStrategy {
         });
       const _floorIds = new Set(Object.keys(hass.floors || {}));
 
-      if (!expandedViews.bonbon_home.disabled) {
-        delete expandedViews.bonbon_home.sections.bonbon_areas;
+      if (!homeViewConfig.disabled) {
+        // `sections` is guaranteed to exist (see `homeSections` above), but a user view without one was normalised
+        // to an empty map there, so a delete on a view without the area section must not assume anything.
+        if (!isPlainObject(homeViewConfig.sections)) {
+          homeViewConfig.sections = {};
+        }
+        delete homeViewConfig.sections.bonbon_areas;
 
         _floors.forEach((floor, index, floors) => {
           const viewKey = 'bonbon_home';
@@ -502,7 +523,13 @@ export class BonbonStrategy {
           );
           const sectionConfig = { ...areaSectionConfig };
           sectionConfig.name = floor.name;
-          sectionConfig.icon = floor.icon || 'mdi:home-floor-' + String(floor.level).replace('-', 'negative-');
+          // A floor without a `level` is valid in HA; the icon then falls back to the generic floor icon
+          // instead of rendering the literal `mdi:home-floor-undefined`.
+          sectionConfig.icon =
+            floor.icon ||
+            (Number.isFinite(floor.level)
+              ? 'mdi:home-floor-' + String(floor.level).replace('-', 'negative-')
+              : 'mdi:home-floor-0');
           sectionConfig.cards = [];
           sectionConfig.separator_buttons = withFloorScope(sectionConfig.separator_buttons, floor.floor_id);
 
@@ -624,8 +651,8 @@ export class BonbonStrategy {
       // in card templates and are looked up by view key.
       const areaViewAreas = {};
 
-      if (!expandedViews.bonbon_area.disabled) {
-        const areaViewConfig = { ...expandedViews.bonbon_area };
+      if (!areaViewSectionSource.disabled) {
+        const areaViewConfig = { ...areaViewSectionSource };
 
         _areas.forEach((area) => {
           const viewKey = 'bonbon_area_' + area.area_id;
@@ -638,9 +665,22 @@ export class BonbonStrategy {
             sections: {},
           };
           areaViewAreas[viewKey] = area;
-          Object.keys(areaViewConfig.sections)
+          Object.keys(areaViewConfig.sections || {})
             .filter((key) => {
-              return !areaViewConfig.sections[key].disabled;
+              const section = areaViewConfig.sections[key];
+              // Same guard as the view transform below: a section that is not a mapping is skipped instead of
+              // throwing on `.disabled`, and `null` is the "not configured" value an empty YAML node leaves.
+              if (!isPlainObject(section)) {
+                if (section !== null && section !== undefined) {
+                  console.warn(
+                    `🍬 Bonbon Strategy: section "bonbon_area.${key}" is not a mapping (got ${JSON.stringify(
+                      section,
+                    )}), so it is skipped.`,
+                  );
+                }
+                return false;
+              }
+              return !section.disabled;
             })
             .sort((aKey, bKey) => {
               const orderA = areaViewConfig.sections[aKey].order ?? Number.MAX_SAFE_INTEGER;
@@ -698,9 +738,35 @@ export class BonbonStrategy {
         if (!viewConfig.disabled) {
           viewConfig.max_columns = viewConfig.max_columns || 1;
 
-          const sections = Object.keys(viewConfig?.sections)
+          // A view without a `sections` map — a bare custom view, or `cards:` written at view level the way a
+          // plain HA dashboard does it — used to throw inside `Object.keys()` and take the whole dashboard down
+          // with it (all views are lost, only the Error card remains). Treat it as an empty view and name the
+          // mistake in the console instead.
+          if (!isPlainObject(viewConfig.sections)) {
+            if (viewConfig.cards) {
+              console.warn(
+                `🍬 Bonbon Strategy: view "${viewKey}" has \`cards\` but no \`sections\` — cards have to live in a section, so they are not rendered.`,
+              );
+            }
+            viewConfig.sections = {};
+          }
+
+          const sections = Object.keys(viewConfig.sections)
             .filter((key) => {
-              return !viewConfig.sections[key].disabled;
+              const section = viewConfig.sections[key];
+              // A section written as `false`, `0` or a string is not a section. Skipping it keeps the other
+              // views alive; `null` means "not configured" and is skipped silently, like `mergeDeep` does.
+              if (!isPlainObject(section)) {
+                if (section !== null && section !== undefined) {
+                  console.warn(
+                    `🍬 Bonbon Strategy: section "${viewKey}.${key}" is not a mapping (got ${JSON.stringify(
+                      section,
+                    )}), so it is skipped.`,
+                  );
+                }
+                return false;
+              }
+              return !section.disabled;
             })
             .sort((aKey, bKey) => {
               const orderA = viewConfig.sections[aKey].order ?? Number.MAX_SAFE_INTEGER;
@@ -710,12 +776,10 @@ export class BonbonStrategy {
             .map((key, i, arr) => {
               const sectionConfig = viewConfig.sections[key];
               const nextKey = arr[i + 1] || '';
-              const prevKey = arr[i - 1] || '';
               sectionConfig.key = key;
               sectionConfig.view = viewKey;
               sectionConfig.display_var = '--' + panelUrl + '_' + viewKey + '_' + key + '_display';
               sectionConfig.margin_var = '--' + panelUrl + '_' + viewKey + '_' + key + '_margin';
-              sectionConfig.prev_margin_var = '--' + panelUrl + '_' + viewKey + '_' + prevKey + '_margin';
               sectionConfig.next_margin_var = '--' + panelUrl + '_' + viewKey + '_' + nextKey + '_margin';
               const section = {
                 cards: [],
