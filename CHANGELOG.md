@@ -29,7 +29,6 @@ on the weather entity".
 
 - `getColorsFromColor` returns non-hex input unchanged. A malformed accent colour (`#zzz`) used to become
   `hsl(NaN, NaN%, NaN%)` and silently stripped the accent colour from every card.
-- A floor without a `level` no longer renders the literal icon `mdi:home-floor-undefined`.
 - Removed an unused `prev_margin_var` the view transform computed per section.
 
 ## 3.1.0-beta.6 — 2026-11-20

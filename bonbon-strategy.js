@@ -523,13 +523,11 @@ export class BonbonStrategy {
           );
           const sectionConfig = { ...areaSectionConfig };
           sectionConfig.name = floor.name;
-          // A floor without a `level` is valid in HA; the icon then falls back to the generic floor icon
-          // instead of rendering the literal `mdi:home-floor-undefined`.
-          sectionConfig.icon =
-            floor.icon ||
-            (Number.isFinite(floor.level)
-              ? 'mdi:home-floor-' + String(floor.level).replace('-', 'negative-')
-              : 'mdi:home-floor-0');
+          // A floor without a `level` deliberately keeps `mdi:home-floor-undefined`: the bogus icon name makes the
+          // missing level visible (Home Assistant renders nothing for a name that does not exist), while a
+          // plausible-looking fallback like `home-floor-0` would silently pretend the floor is the ground floor.
+          // Do not replace this with a "sane" default — see AGENTS.md, "Intentional decisions".
+          sectionConfig.icon = floor.icon || 'mdi:home-floor-' + String(floor.level).replace('-', 'negative-');
           sectionConfig.cards = [];
           sectionConfig.separator_buttons = withFloorScope(sectionConfig.separator_buttons, floor.floor_id);
 
