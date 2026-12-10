@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Sub-buttons toggle instead of opening more-info
+
+A sub-button on a separator or an area card opened the more-info dialog for every entity, so a `switch.*` — or a
+`light.*` without `separator_combine_lights` — could not be toggled there at all: the button looked like a toggle
+(filled while on) but never changed the state. The tap action now comes from the same `card_variants` entry the
+entity's card gets: lights, switches, locks, valves, fans, humidifiers, water heaters, input booleans, automations,
+scenes and scripts toggle, `button.*` and `input_button.*` press (so their sub-button no longer opens a dialog that
+offers an unrelated action). `separator_combine_lights` / `sub_combine_lights` keep their `light.turn_on` /
+`light.turn_off` call, which overrides the variant action, and everything without a variant action — sensors,
+binary sensors, media players and friends — keeps `more-info`.
+
 ### A broken view no longer takes the dashboard down
 
 A single malformed entry used to throw inside `generate()` and replace the whole dashboard with the Error card —
