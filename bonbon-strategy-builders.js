@@ -244,6 +244,13 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
       base.entity = c.entity.entity_id;
       base.show_state = !isToggle;
       base.show_background = isToggle && !options.show_attribute;
+      // A sub-button has no `button_action`, so it takes the tap action the entity's card would get from
+      // `card_variants` (toggle for lights/switches/locks, press for `button.*`) instead of Bubble's `more-info`
+      // default, which made a switch sub-button open a dialog. `options.tap_action` (combine lights) still wins.
+      const cardAction = templateApi?.getCardTemplate?.(c, {}, undefined)?.button_action?.tap_action;
+      if (cardAction) {
+        base.tap_action = cardAction;
+      }
     }
     const merged = { ...base, ...(options || {}) };
     return merged;
