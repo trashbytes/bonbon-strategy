@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0-beta.7 — 2026-12-10
 
 ### Sub-buttons toggle instead of opening more-info
 
