@@ -532,7 +532,7 @@ export class BonbonStrategy {
           sectionConfig.separator_buttons = withFloorScope(sectionConfig.separator_buttons, floor.floor_id);
 
           floorAreas.forEach((area) => {
-            const subButtons = resolveEntities(
+            const subButtonEntities = resolveEntities(
               withAreaScope(
                 (Array.isArray(sectionConfig.sub_buttons) ? sectionConfig.sub_buttons : [sectionConfig.sub_buttons])
                   .map((c) => {
@@ -543,27 +543,42 @@ export class BonbonStrategy {
               ),
               sectionConfig,
               viewKey,
-            )
-              .map((c, index, filtered) => {
-                if (sectionConfig.sub_combine_lights) {
-                  if (c?.entity?.entity_id.startsWith('light.')) {
-                    return ['off', 'on'].map((state) =>
-                      createSubButton(c, {
-                        icon: sectionConfig.sub_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
-                        tap_action: {
-                          action: 'call-service',
-                          service: 'light.turn_' + state,
-                          target: {
-                            entity_id: filtered.map((c) => c?.entity?.entity_id),
-                          },
-                        },
-                      }),
-                    );
-                  }
-                }
-                return createSubButton(c);
-              })
+            );
+
+            // Same split as the separator: `sub_combine_lights` pools only the resolved `light.*` entities, emits the
+            // combined light pairs as the first sub-button group (`g_main_0`) and keeps every other entity — another
+            // domain, or an explicit YAML card object without `.entity` — as a normal sub-button. Without lights the
+            // list stays flat as before (Bubble's auto group).
+            const subCombineLights = !!sectionConfig.sub_combine_lights;
+            const subButtonLights = subCombineLights
+              ? subButtonEntities.filter((c) => c?.entity?.entity_id?.startsWith('light.'))
+              : [];
+            const subButtonOtherEntities = subCombineLights
+              ? subButtonEntities.filter((c) => !c?.entity?.entity_id?.startsWith('light.'))
+              : subButtonEntities;
+
+            const lightSubButtons = subButtonLights
+              .map((c) =>
+                ['off', 'on'].map((state) =>
+                  createSubButton(c, {
+                    icon: sectionConfig.sub_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
+                    tap_action: {
+                      action: 'call-service',
+                      service: 'light.turn_' + state,
+                      target: {
+                        entity_id: subButtonLights.map((light) => light.entity.entity_id),
+                      },
+                    },
+                  }),
+                ),
+              )
               .flat();
+
+            const otherSubButtons = subButtonOtherEntities.map((c) => createSubButton(c)).filter(Boolean);
+
+            const subButtons = lightSubButtons.length
+              ? [lightSubButtons, otherSubButtons].filter((group) => group.length).map((group) => ({ group }))
+              : otherSubButtons;
 
             const inlineButtons = resolveEntities(
               withAreaScope(
@@ -630,7 +645,7 @@ export class BonbonStrategy {
               `,
               bonbon_styles: [
                 'bubbleAreaBase',
-                sectionConfig.sub_combine_lights
+                lightSubButtons.length
                   ? sectionConfig.sub_combine_lights === 'always'
                     ? 'bubbleAreaSubButtonAlways'
                     : 'bubbleAreaSubButtonDefault'

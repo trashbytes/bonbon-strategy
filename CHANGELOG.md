@@ -12,7 +12,9 @@ own sub-button group (`g_main_0`), the rest of `separator_buttons` in the follow
 including their `:has()` checks — only target `g_main_0`. The combined `light.turn_on` / `light.turn_off` target is
 built from the matched `light.*` entities only, and the light styles are only emitted when a light matched. Other
 domains stay normal buttons; explicit YAML card objects in `separator_buttons` no longer throw while a light is
-combined.
+combined. `sub_combine_lights` on area cards gets the same treatment: combined lights in `g_main_0`, every other
+`sub_buttons` entry flat next to them in its own group, and the `bubbleAreaSubButton*` / `bubbleAreaBase` light rules
+scoped to `g_main_0`.
 
 ## 3.1.0-beta.7 — 2026-12-10
 

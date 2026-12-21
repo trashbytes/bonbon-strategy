@@ -152,7 +152,9 @@ export function createStylesApi(panelUrl, config) {
       }
     `;
     const bubbleAreaBase = css`
-      .bubble-sub-button-container.fixed-top:has(.background-on) .bubble-sub-button {
+      .bubble-sub-button-container.fixed-top:has([data-group-id='g_main_0'] .background-on)
+        [data-group-id='g_main_0']
+        .bubble-sub-button {
         color: #fff !important;
       }
       .fixed-top .bubble-sub-button-container {
@@ -225,10 +227,14 @@ export function createStylesApi(panelUrl, config) {
     `;
     // `g_main_0` is the combined-light sub-button group the strategy emits; separator buttons of other domains
     // live in a following group, so every lights rule below is scoped to `g_main_0` (also in `:has()`).
-    // Hover rule shared by `bubbleAreaSubButtonDefault` and `bubbleAreaSubButtonAlways`.
+    // Hover rule shared by `bubbleAreaSubButtonDefault` and `bubbleAreaSubButtonAlways`; like every area sub-button
+    // rule it targets the combined-light group `g_main_0` only, so sub-buttons of other domains keep their own look.
     const areaSubButtonHover = css`
-      .bubble-container:hover .bubble-sub-button-container.fixed-top .bubble-sub-button,
-      .bubble-container:hover .bubble-sub-button-container.fixed-top:not(:has(.background-on)) .bubble-sub-button {
+      .bubble-container:hover .bubble-sub-button-container.fixed-top [data-group-id='g_main_0'] .bubble-sub-button,
+      .bubble-container:hover
+        .bubble-sub-button-container.fixed-top:not(:has([data-group-id='g_main_0'] .background-on))
+        [data-group-id='g_main_0']
+        .bubble-sub-button {
         background: var(--area-shade-color) !important;
       }
     `;
@@ -446,38 +452,49 @@ export function createStylesApi(panelUrl, config) {
         `,
       bubbleAreaBase,
       bubbleAreaSubButtonDefault: css`
-        .bubble-sub-button-container.fixed-top:has(.background-on) .bubble-sub-button {
+        .bubble-sub-button-container.fixed-top:has([data-group-id='g_main_0'] .background-on)
+          [data-group-id='g_main_0']
+          .bubble-sub-button {
           color: var(--primary-text-color) !important;
         }
-        .bubble-sub-button-container.fixed-top .bubble-sub-button {
+        .bubble-sub-button-container.fixed-top [data-group-id='g_main_0'] .bubble-sub-button {
           background: var(--area-medium-color) !important;
         }
         ${areaSubButtonHover}
-        .bubble-sub-button-container.fixed-top .background-on {
+        .bubble-sub-button-container.fixed-top [data-group-id='g_main_0'] .background-on {
           background: var(--area-medium-color) !important;
         }
-        .bubble-container:hover .bubble-sub-button-container.fixed-top .background-on {
+        .bubble-container:hover .bubble-sub-button-container.fixed-top [data-group-id='g_main_0'] .background-on {
           background: var(--area-shade-color) !important;
         }
-        ${hideInactive('.bubble-sub-button-container.fixed-top', '.background-on')}
+        ${hideInactive(`.bubble-sub-button-container.fixed-top [data-group-id='g_main_0']`, '.background-on')}
       `,
       bubbleAreaSubButtonAlways: css`
-        .bubble-sub-button-container.fixed-top .bubble-sub-button,
-        .bubble-sub-button-container.fixed-top:not(:has(.background-on)) .bubble-sub-button {
+        .bubble-sub-button-container.fixed-top [data-group-id='g_main_0'] .bubble-sub-button,
+        .bubble-sub-button-container.fixed-top:not(:has([data-group-id='g_main_0'] .background-on))
+          [data-group-id='g_main_0']
+          .bubble-sub-button {
           background: var(--area-medium-color) !important;
         }
         ${areaSubButtonHover}
-        .bubble-sub-button-container.fixed-top:has(.background-on) .bubble-sub-button,
-        .bubble-container:hover .bubble-sub-button-container.fixed-top:has(.background-on) .bubble-sub-button {
+        .bubble-sub-button-container.fixed-top:has([data-group-id='g_main_0'] .background-on)
+          [data-group-id='g_main_0']
+          .bubble-sub-button,
+        .bubble-container:hover
+          .bubble-sub-button-container.fixed-top:has([data-group-id='g_main_0'] .background-on)
+          [data-group-id='g_main_0']
+          .bubble-sub-button {
           background: var(--bubble-default-color) !important;
           color: #fff !important;
         }
         ${hideInactive(
-          '.bubble-sub-button-container.fixed-top:has(.background-on)',
+          `.bubble-sub-button-container.fixed-top:has([data-group-id='g_main_0'] .background-on)
+            [data-group-id='g_main_0']`,
           `[data-tap-action*='light.turn_off']`,
         )}
         ${hideInactive(
-          '.bubble-sub-button-container.fixed-top:not(:has(.background-on))',
+          `.bubble-sub-button-container.fixed-top:not(:has([data-group-id='g_main_0'] .background-on))
+            [data-group-id='g_main_0']`,
           `[data-tap-action*='light.turn_on']`,
         )}
       `,

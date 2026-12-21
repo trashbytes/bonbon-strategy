@@ -236,7 +236,7 @@ strategy:
             separator_buttons: light.*:not([label=nightlight]) # lights to be included on floor separators, floor_id is implied if missing
             separator_combine_lights: 'when-on' # smartly combine the light.* entries into a single toggle on floor separators ('when-on' | 'always' | false), every other entity stays a normal button
             sub_buttons: light.*:not([label=nightlight]) # lights to be included on area cards, area_id is implied if missing
-            sub_combine_lights: 'when-on' # smartly combine the light.* entries into a single toggle on area cards ('when-on' | 'always' | false)
+            sub_combine_lights: 'when-on' # smartly combine the light.* entries into a single toggle on area cards ('when-on' | 'always' | false), every other entity stays a normal button
 
       bonbon_area:
         sections:
