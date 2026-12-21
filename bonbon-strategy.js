@@ -808,25 +808,39 @@ export class BonbonStrategy {
                   sectionConfig.order_scopes || viewKey,
                 );
 
-                const separatorSubButtons = separatorSubEntities
-                  .map((c, index, filtered) => {
-                    if (sectionConfig.separator_combine_lights) {
-                      if (c?.entity?.entity_id.startsWith('light.')) {
-                        return ['off', 'on'].map((state) =>
-                          createSubButton(c, {
-                            icon: sectionConfig.separator_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
-                            tap_action: {
-                              action: 'call-service',
-                              service: 'light.turn_' + state,
-                              target: {
-                                entity_id: filtered.map((c) => c?.entity?.entity_id),
-                              },
-                            },
-                          }),
-                        );
-                      }
-                    }
-                    return createSubButton(
+                // `separator_combine_lights` pools only the resolved `light.*` entities of `separator_buttons`; every
+                // other entry — another domain, or an explicit YAML card object without `.entity` — stays a normal
+                // sub-button. The combined light pairs are emitted as the first sub-button group (`g_main_0`) and the
+                // rest as a second (`g_main_1`), because the combine rules hide and recolour a whole group and must
+                // not touch the other buttons.
+                const combineLights = !!sectionConfig.separator_combine_lights;
+                const separatorLights = combineLights
+                  ? separatorSubEntities.filter((c) => c?.entity?.entity_id?.startsWith('light.'))
+                  : [];
+                const separatorOtherEntities = combineLights
+                  ? separatorSubEntities.filter((c) => !c?.entity?.entity_id?.startsWith('light.'))
+                  : separatorSubEntities;
+
+                const separatorLightButtons = separatorLights
+                  .map((c) =>
+                    ['off', 'on'].map((state) =>
+                      createSubButton(c, {
+                        icon: sectionConfig.separator_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
+                        tap_action: {
+                          action: 'call-service',
+                          service: 'light.turn_' + state,
+                          target: {
+                            entity_id: separatorLights.map((light) => light.entity.entity_id),
+                          },
+                        },
+                      }),
+                    ),
+                  )
+                  .flat();
+
+                const separatorOtherButtons = separatorOtherEntities
+                  .map((c) =>
+                    createSubButton(
                       c,
                       key == 'bonbon_weather'
                         ? {
@@ -836,12 +850,13 @@ export class BonbonStrategy {
                             show_state: false,
                           }
                         : {},
-                    );
-                  })
-                  .flat()
+                    ),
+                  )
                   .filter(Boolean);
 
-                const separatorStyles = sectionConfig.separator_combine_lights
+                const separatorGroups = [separatorLightButtons, separatorOtherButtons].filter((group) => group.length);
+
+                const separatorStyles = separatorLightButtons.length
                   ? sectionConfig.separator_combine_lights == 'always'
                     ? ['bubbleSeparatorLightsSubButtonAlways']
                     : ['bubbleSeparatorLightsSubButtonDefault']
@@ -856,7 +871,13 @@ export class BonbonStrategy {
                     sectionConfig.name = separatorSubEntities?.[0]?.entity?.name || 'Weather';
                   }
                 }
-                section.cards.push(createSeparatorCard(sectionConfig, [separatorSubButtons], separatorStyles));
+                section.cards.push(
+                  createSeparatorCard(
+                    sectionConfig,
+                    separatorGroups.length ? separatorGroups : [[]],
+                    separatorStyles,
+                  ),
+                );
               }
               if (cards.length) {
                 section.cards.push(createGrid(cards, sectionConfig));

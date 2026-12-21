@@ -223,6 +223,8 @@ export function createStylesApi(panelUrl, config) {
         box-shadow: 0 2px 6px rgba(0, 0, 0, ${cssValue('sub-button-shadow-opacity')});
       }
     `;
+    // `g_main_0` is the combined-light sub-button group the strategy emits; separator buttons of other domains
+    // live in a following group, so every lights rule below is scoped to `g_main_0` (also in `:has()`).
     // Hover rule shared by `bubbleAreaSubButtonDefault` and `bubbleAreaSubButtonAlways`.
     const areaSubButtonHover = css`
       .bubble-container:hover .bubble-sub-button-container.fixed-top .bubble-sub-button,
@@ -416,16 +418,20 @@ export function createStylesApi(panelUrl, config) {
       bubbleSeparatorLightsSubButtonAlways:
         separatorLightsSubButtonBase +
         css`
-          .bubble-sub-button-container:has(.background-on) [data-group-id='g_main_0'] .bubble-sub-button {
+          .bubble-sub-button-container:has([data-group-id='g_main_0'] .background-on)
+            [data-group-id='g_main_0']
+            .bubble-sub-button {
             color: #fff;
             background-color: var(--bubble-default-color);
           }
           ${hideInactive(
-            `.bubble-sub-button-container:has(.background-on) [data-group-id='g_main_0']`,
+            `.bubble-sub-button-container:has([data-group-id='g_main_0'] .background-on)
+              [data-group-id='g_main_0']`,
             `[data-tap-action*='light.turn_off']`,
           )}
           ${hideInactive(
-            `.bubble-sub-button-container:not(:has(.background-on)) [data-group-id='g_main_0']`,
+            `.bubble-sub-button-container:not(:has([data-group-id='g_main_0'] .background-on))
+              [data-group-id='g_main_0']`,
             `[data-tap-action*='light.turn_on']`,
           )}
         `,

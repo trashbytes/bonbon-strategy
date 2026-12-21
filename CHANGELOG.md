@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Combined lights keep other domains on the separator
+
+With `separator_combine_lights` set, every non-light button on the same separator broke: in `when-on` mode all
+buttons without an active background were hidden (sensors, binary sensors, weather) and an on switch replaced the
+light toggle, in `always` mode an on switch flipped the light button to "off" so the lights could not be turned on
+and the light rules recoloured and reshadowed every button in the row. The combined light pairs now live in their
+own sub-button group (`g_main_0`), the rest of `separator_buttons` in the following group, and the light rules —
+including their `:has()` checks — only target `g_main_0`. The combined `light.turn_on` / `light.turn_off` target is
+built from the matched `light.*` entities only, and the light styles are only emitted when a light matched. Other
+domains stay normal buttons; explicit YAML card objects in `separator_buttons` no longer throw while a light is
+combined.
+
 ## 3.1.0-beta.7 — 2026-12-10
 
 ### Sub-buttons toggle instead of opening more-info

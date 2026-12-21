@@ -234,15 +234,15 @@ strategy:
         sections:
           bonbon_areas:
             separator_buttons: light.*:not([label=nightlight]) # lights to be included on floor separators, floor_id is implied if missing
-            separator_combine_lights: 'when-on' # smartly combine lights into a single toggle on floor separators ('when-on' | 'always' | false), will discard all entities that aren't lights
+            separator_combine_lights: 'when-on' # smartly combine the light.* entries into a single toggle on floor separators ('when-on' | 'always' | false), every other entity stays a normal button
             sub_buttons: light.*:not([label=nightlight]) # lights to be included on area cards, area_id is implied if missing
-            sub_combine_lights: 'when-on' # smartly combine lights into a single toggle on area cards ('when-on' | 'always' | false), will discard all entities that aren't lights
+            sub_combine_lights: 'when-on' # smartly combine the light.* entries into a single toggle on area cards ('when-on' | 'always' | false)
 
       bonbon_area:
         sections:
           bonbon_lights:
             separator_buttons: light.*:not([label=nightlight]) # lights to be included on separator, area_id is implied if missing
-            separator_combine_lights: 'always' # smartly combine lights into a single toggle on separator ('when-on' | 'always' | false), will discard all entities that aren't lights
+            separator_combine_lights: 'always' # smartly combine the light.* entries into a single toggle on separator ('when-on' | 'always' | false), every other entity stays a normal button
 ```
 
 ### Entities and Cards
@@ -721,6 +721,17 @@ views:
           - sensor.server_storage
           - sensor.server_cpu
           - switch.server_restart
+```
+
+`separator_combine_lights` collapses just the `light.*` entities among those buttons into a single toggle; buttons of
+any other domain stay normal buttons next to it:
+
+```yaml
+        separator_buttons:
+          - light.*
+          - switch.server_restart
+          - binary_sensor.server*status
+        separator_combine_lights: 'when-on'
 ```
 
 ### Custom Views
