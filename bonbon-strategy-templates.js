@@ -87,6 +87,9 @@ function stringifyValue(value) {
 
 // Resolves placeholders recursively. A value consisting of a single placeholder keeps the resolved type,
 // a placeholder inside a longer string is interpolated. Unresolvable placeholders resolve to `undefined`.
+// Home Assistant name config objects/arrays (`{ type: 'entity' }`, `{ type: 'text', text: 'entity.name' }`) are plain
+// objects/arrays to this function: their fields are preserved (`type` is no placeholder) and `text` resolves when it
+// contains one.
 function resolvePlaceholders(value, entity, states, area) {
   if (typeof value === 'string') {
     const trimmed = value.trim();

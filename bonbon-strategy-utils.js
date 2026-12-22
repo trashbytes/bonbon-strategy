@@ -324,6 +324,60 @@ export function mergeDeep(target, ...sources) {
   }, base);
 }
 
+// Parts of a `name_<parts>` label / `name_parts` section option, longest first so `parent_device` is not split into
+// `parent` + `device`.
+const NAME_PART_TOKENS = ['parent_device', 'device', 'area', 'floor', 'entity'];
+
+// Parses a name part list into a Home Assistant name config array. Accepted input: a string of tokens joined by
+// underscores (`entity`, `area_device_entity`) or an array of token strings (`['area', 'device', 'entity']`).
+// Returns null for empty / false / null / undefined, and false for an invalid value: an unknown or non-string token,
+// a malformed string, or any other type. Callers distinguish "unset" (null) from "invalid" (false).
+export function parseNameParts(value) {
+  if (value === undefined || value === null || value === false || value === '') {
+    return null;
+  }
+  let tokens;
+  if (Array.isArray(value)) {
+    tokens = value;
+  } else if (typeof value === 'string') {
+    // Greedy tokeniser, longest token first, so multi-word parts such as `parent_device` are not split at their own
+    // underscore (`split('_')` would turn it into `parent` + `device`).
+    tokens = [];
+    let rest = value;
+    if (rest.endsWith('_') || rest.startsWith('_')) {
+      return false;
+    }
+    while (rest) {
+      const token = NAME_PART_TOKENS.find((candidate) => rest === candidate || rest.startsWith(candidate + '_'));
+      if (!token) {
+        return false;
+      }
+      tokens.push(token);
+      rest = rest.slice(token.length).replace(/^_/, '');
+    }
+  } else {
+    return false;
+  }
+  if (!tokens.length || !tokens.every((token) => NAME_PART_TOKENS.includes(token))) {
+    return false;
+  }
+  return tokens.map((token) => ({ type: token }));
+}
+
+// Splits the part list of a `name_<parts>` (or `bonbon_name_<parts>`) label with the shared `parseNameParts`
+// tokenizer. Returns null when the label is not a name label at all, and false when it looks like one but cannot be
+// tokenised (`name_foo`, `name_`, `name_entity_unknown`), so the caller can warn and ignore it.
+export function parseNameLabel(label) {
+  if (typeof label !== 'string') {
+    return null;
+  }
+  const match = label.match(/^(?:bonbon_)?name_(.*)$/);
+  if (!match) {
+    return null;
+  }
+  return parseNameParts(match[1]);
+}
+
 export function normalizeSectionColumn(column) {
   if (column === undefined || column === null || column === 'auto') {
     return 'auto';
@@ -378,6 +432,14 @@ export function applySectionColumns(sections, maxColumns) {
 }
 
 export function upgradeConfig(config) {
+  // What the deprecated section `prefix` value meant in `name_parts` terms: the old runtime prepend put the prefix in
+  // front of the legacy name (device + entity), which is exactly the composition mapped here.
+  const PREFIX_NAME_PARTS = {
+    area: ['area', 'device', 'entity'],
+    floor: ['floor', 'area', 'device', 'entity'],
+    device: ['device', 'entity'],
+  };
+
   // A deprecated option removes one entry from a section list, which may also be a single selector,
   // `false` or unset.
   const withoutEntry = (value, entry) => {
@@ -470,6 +532,26 @@ export function upgradeConfig(config) {
       bonbon_lights.separator_buttons = false;
     }
   }
+
+  // Deprecated section `prefix`: mapped onto `name_parts` for every section that sets a known value and has no
+  // `name_parts` of its own (an explicit `name_parts` wins). Only a truthy string in the lookup is mapped; an
+  // unknown value used to do nothing at runtime and is left alone. The key is dropped from every section afterwards
+  // so nothing downstream can act on it a second time.
+  Object.values(config?.views || {}).forEach((view) => {
+    if (!isObject(view) || !isObject(view.sections)) {
+      return;
+    }
+    Object.values(view.sections).forEach((section) => {
+      if (!isObject(section) || section.prefix === undefined) {
+        return;
+      }
+      const mapped = PREFIX_NAME_PARTS[section.prefix];
+      if (section.name_parts === undefined && mapped) {
+        section.name_parts = mapped;
+      }
+      delete section.prefix;
+    });
+  });
   return config;
 }
 
@@ -521,6 +603,8 @@ const deprecatedSectionOptions = {
   show_floor_lights_toggle: (sectionKey, value) => describeCombineLights('separator_combine_lights', value),
   show_area_lights_toggle: (sectionKey, value) =>
     describeCombineLights(sectionKey === 'bonbon_areas' ? 'sub_combine_lights' : 'separator_combine_lights', value),
+  prefix: () =>
+    'use `name_parts` (e.g. `name_parts: entity`) — `prefix` is mapped automatically',
 };
 
 // Reports every deprecated option of the *user* config together with its replacement. It has to run on the raw

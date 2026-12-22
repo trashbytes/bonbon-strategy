@@ -2,6 +2,36 @@
 
 ## Unreleased
 
+### Home Assistant naming with name labels
+
+Card names now follow Home Assistant's composed entity display names (`hass.formatEntityName`, HA 2026.11+):
+`entity.name` is the HA display name instead of the legacy `friendly_name`, with the new `entity.entity_name`
+carrying the entity's own name part. Older Home Assistant frontends fall back to the previous `friendly_name` chain.
+
+- New `name_<parts>` labels (and the `bonbon_name_<parts>` alias) on an entity or its device compose a card name from
+  `parent_device`, `device`, `area`, `floor` and `entity` in the order written (e.g. `name_device_entity`). Entity
+  labels win over device labels; an invalid label or an ambiguity between several name labels is reported once in
+  the console.
+- Built-in HA cards (e.g. `weather-forecast`) take a HA name config object or array in `card_variants` `name`, which
+  HA resolves live; without a `name` they show HA's default composed name (or a name label's config). Custom cards
+  (Bubble Card, Mini Graph, other `custom:` cards) get the configured name or the entity's display name as a string
+  snapshot computed at generate time; a HA name config is converted with the formatter.
+- `name: entity.name` is removed from `card_defaults` and `miniGraphCardTemplate`, since the builder now applies the
+  name policy centrally. Sub-buttons follow the same custom-card name policy, using a matching variant's string name
+  or the entity's display name.
+- New section option `name_parts` to compose the card names of a whole section without labelling every entity. It
+  takes the same tokens as the labels — as a string (`entity`, `area_device_entity`) or as a list
+  (`[area, device, entity]`); `false` turns it off. An invalid value is reported once with the offending value and
+  ignored (treated as unset).
+- Name precedence is now: explicit variant/card `name` > entity/device `name_*` label > section `name_parts` > HA
+  default. Built-in cards get the name config from the label or `name_parts` and resolve it live in HA; custom cards
+  and sub-buttons get it formatted to a string. The `name: auto` weather separator title follows the same resolution.
+- The section option `prefix` is deprecated in favour of `name_parts` and will be removed in v4.0.0. It is mapped
+  automatically in `upgradeConfig` when a section sets no `name_parts`: `area` → `[area, device, entity]`, `floor` →
+  `[floor, area, device, entity]`, `device` → `[device, entity]`; unknown values are left alone. The runtime prepend
+  is gone, so no prefix is duplicated.
+- The runtime `:hide()` entity resolution receives the name formatter too, so runtime names match the generated ones.
+
 ### Combined lights keep other domains on the separator
 
 With `separator_combine_lights` set, every non-light button on the same separator broke: in `when-on` mode all

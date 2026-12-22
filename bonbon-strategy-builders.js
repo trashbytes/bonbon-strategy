@@ -1,4 +1,51 @@
-export function createBuildersApi(panelUrl, config, states = {}, templateApi = null) {
+// Cache-busting contract same as `bonbon-strategy-templates.js`: the sibling is imported with the `hacstag` of the
+// resource URL; `bonbon-strategy.js` passes the tag in the fragment (`#`) so a marker never leaks into the module's
+// search params and a plain (un-tagged) static import never loads a second, possibly stale copy of the utils module.
+const resourceParams = new URL(import.meta.url).searchParams;
+const queryTag = resourceParams.get('hacstag');
+const fragmentTag = (() => {
+  const fragment = new URL(import.meta.url).hash.slice(1);
+  return fragment.startsWith('hacstag=') ? decodeURIComponent(fragment.slice('hacstag='.length)) : null;
+})();
+const hacstag = queryTag && queryTag !== 'undefined' ? queryTag : fragmentTag;
+
+// Same as `bonbon-strategy-templates.js`: import the sibling with the `hacstag` (fragment carries it when the
+// importing module was loaded through a hash URL), never untagged while a tag is known.
+const { parseNameParts } = await import(
+  hacstag ? `./bonbon-strategy-utils.js?hacstag=${hacstag}` : './bonbon-strategy-utils.js'
+);
+
+export function createBuildersApi(panelUrl, config, states = {}, templateApi = null, hass = null) {
+  // Home Assistant 2026.11+ composed names: the frontend exposes `hass.formatEntityName(stateObj, nameConfig)`.
+  // Capability-detect it; without it the names prepared by the entity API (legacy friendly_name chain) are used.
+  const formatter =
+    hass && typeof hass.formatEntityName === 'function'
+      ? (stateObj, nameConfig) => hass.formatEntityName(stateObj, nameConfig)
+      : null;
+
+  // Invalid `name_parts` values are reported once per dashboard generation (same message → same warning).
+  const namePartWarnings = new Set();
+  const warnNamePartsOnce = (message) => {
+    if (!namePartWarnings.has(message)) {
+      namePartWarnings.add(message);
+      console.warn(message);
+    }
+  };
+
+  // A card whose resolved type starts with `custom:` (Bubble Card, Mini Graph, other custom cards) only takes a
+  // string `name`; built-in cards (weather-forecast, ...) accept a HA name config object/array and resolve it live.
+  const isCustomCardType = (type) => typeof type === 'string' && type.startsWith('custom:');
+
+  // A Home Assistant name config is one part object or an array of parts (`{ type: 'entity' }`, `{ type: 'text',
+  // text: '...' }`, ...). Anything else (a string, undefined) is not a name config.
+  const isNameConfig = (name) => {
+    const parts = Array.isArray(name) ? name : [name];
+    return parts.length > 0 && parts.every((part) => part && typeof part === 'object' && typeof part.type === 'string');
+  };
+
+  const formatName = (stateObj, nameConfig) =>
+    formatter && stateObj ? formatter(stateObj, nameConfig) : undefined;
+
   const isTogglableEntity = (c) => {
     return (
       c.entity?.entity_id?.startsWith('light.') ||
@@ -41,7 +88,8 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
   };
 
   // Card used when no template matches an entity, e.g. when the strategy is used without the template API.
-  // Entity-less cards (area cards) keep the passive shape of the old hard-coded construction.
+  // Entity-less cards (area cards) keep the passive shape of the old hard-coded construction. The name is applied
+  // centrally by `createButtonCard` (see `applyCardName`).
   const getFallbackCard = (c) => {
     const base = {
       type: 'custom:bubble-card',
@@ -52,13 +100,111 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
       button_action: { tap_action: { action: 'more-info' } },
     };
     if (c?.entity) {
-      base.name = c.entity.name;
       base.entity = c.entity.entity_id;
     } else {
       base.button_type = 'name';
       base.button_action = { tap_action: { action: 'none' } };
     }
     return base;
+  };
+
+  // Section `name_parts` option: resolved once per section config (the section config object is the same for every
+  // card of a section), parsed with the shared `parseNameParts` tokenizer. An invalid value is warned once with the
+  // offending value and treated as unset.
+  const sectionNamePartsCache = new WeakMap();
+  const getSectionNameConfig = (sectionConfig) => {
+    if (!sectionConfig || typeof sectionConfig !== 'object') {
+      return null;
+    }
+    if (sectionNamePartsCache.has(sectionConfig)) {
+      return sectionNamePartsCache.get(sectionConfig);
+    }
+    const parsed = parseNameParts(sectionConfig.name_parts);
+    if (parsed === false) {
+      warnNamePartsOnce(
+        `🍬 Bonbon Strategy: ignoring invalid name_parts "${sectionConfig.name_parts}" ` +
+          '(use parent_device, device, area, floor, entity joined by underscores or as a list)',
+      );
+    }
+    const nameConfig = parsed || null;
+    sectionNamePartsCache.set(sectionConfig, nameConfig);
+    return nameConfig;
+  };
+
+  // Renders a HA name config for a custom card / sub-button (string only): format it with the formatter when a state
+  // object is present, else fall back to the entity's prepared display name.
+  const resolveCustomName = (entity, nameConfig) => {
+    const stateObj = states[entity.entity_id];
+    return formatName(stateObj, nameConfig) ?? entity.name;
+  };
+
+  // Card name policy (shared by `createButtonCard` and `createSubButton`):
+  // 1. `name` defined by the matched variant (or user config) wins; for custom cards a HA name config is converted
+  //    to a string snapshot computed here, for built-in cards it is kept for HA to resolve live;
+  // 2. with no `name`: the entity's `name_*` label config (`entity.nameConfig`) wins (built-in cards get the config
+  //    live in HA, custom cards a formatted string);
+  // 3. then the section's `name_parts` config (`getSectionNameConfig`);
+  // 4. otherwise HA's default: built-in cards get no `name` (HA resolves its default), custom cards get `entity.name`.
+  const applyCardName = (card, entity, context = {}) => {
+    if (!card || !entity) {
+      return card;
+    }
+    const isCustom = isCustomCardType(card.type);
+    const stateObj = states[entity.entity_id];
+    const labelConfig = entity.nameConfig || null;
+    const sectionConfig =
+      labelConfig || !context.sectionConfig ? null : getSectionNameConfig(context.sectionConfig);
+    let name = card.name;
+
+    if (name !== undefined && name !== null && name !== '') {
+      if (isCustom && isNameConfig(name)) {
+        const converted = formatName(stateObj, name);
+        name = converted !== undefined ? converted : entity.name;
+      }
+    } else if (isCustom) {
+      if (labelConfig) {
+        name = resolveCustomName(entity, labelConfig);
+      } else if (sectionConfig) {
+        name = resolveCustomName(entity, sectionConfig);
+      } else {
+        name = entity.name;
+      }
+    } else if (labelConfig) {
+      name = labelConfig;
+    } else if (sectionConfig) {
+      name = sectionConfig;
+    } else {
+      name = undefined;
+    }
+
+    if (name === undefined) {
+      delete card.name;
+    } else {
+      card.name = name;
+    }
+    return card;
+  };
+
+  // A Bubble sub-button is a custom card: it takes a string name only. Order: a template `name` defined for the
+  // entity's card (string wins, a HA name config is converted with the formatter), then the entity's `name_*` label
+  // config, then the section's `name_parts` config, and otherwise the entity's display name.
+  const getSubButtonName = (entity, options = {}) => {
+    const sectionConfig = options.sectionConfig || {};
+    const card = templateApi?.getCardTemplate?.({ entity }, {}, undefined);
+    if (typeof card?.name === 'string') {
+      return card.name;
+    }
+    if (isNameConfig(card?.name)) {
+      return resolveCustomName(entity, card.name);
+    }
+    if (entity.nameConfig) {
+      return resolveCustomName(entity, entity.nameConfig);
+    }
+    const nameConfig = getSectionNameConfig(sectionConfig);
+    if (nameConfig) {
+      return resolveCustomName(entity, nameConfig);
+    }
+    return entity.name;
   };
 
   // A Bubble Card's icon and its card body are separate action targets: the icon uses the card-level
@@ -147,6 +293,10 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
     if (!entityId || !c?.hide) {
       return '';
     }
+    // The last argument is the name formatter: `hass.formatEntityName` when the frontend exposes it (HA 2026.11+),
+    // so the runtime entity resolution formats names exactly like the build-time pass. Older HA passes null.
+    const formatterArg =
+      'typeof hass.formatEntityName === "function" ? hass.formatEntityName.bind(hass) : null';
     return (
       '${hass.entities["' +
       entityId +
@@ -160,7 +310,9 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
       entityId +
       '": hass.entities["' +
       entityId +
-      '"]}, hass.states, hass.devices, hass.floors, hass.areas)}).filter(Boolean).length ? this.parentElement.style.display = "none" : this.parentElement.style.display = "block" : ""}' +
+      '"]}, hass.states, hass.devices, hass.floors, hass.areas, ' +
+      formatterArg +
+      ')}).filter(Boolean).length ? this.parentElement.style.display = "none" : this.parentElement.style.display = "block" : ""}' +
       (!sectionConfig?.show_if_empty
         ? '${Array.from(this?.parentElement?.parentElement?.querySelectorAll(":scope > :not([style*=\'display: none\'])")||[]).length || 0 > 0 ? (document.documentElement.style.setProperty("' +
           sectionConfig?.display_var +
@@ -185,15 +337,9 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
     const card = templateApi?.getCardTemplate?.(c, sectionConfig, area);
     const base = card || getFallbackCard(c);
 
-    // Code-only extras: name prefix, unchanged apply to template names as well.
-    if (base?.name && c?.entity && sectionConfig?.prefix && c?.entity[sectionConfig?.prefix]) {
-      base.name = c.entity[sectionConfig.prefix] + ' ' + base.name;
-    } else if (!base?.name && c?.entity) {
-      base.name =
-        sectionConfig?.prefix && c.entity[sectionConfig.prefix]
-          ? c.entity[sectionConfig.prefix] + ' ' + c.entity.name
-          : c.entity.name;
-    }
+    // Central name policy: explicit variant `name` > entity/device `name_*` label > section `name_parts` > HA default.
+    // Entity-less cards (area cards) are untouched (they get their `name` from `options` below).
+    applyCardName(base, c?.entity, { sectionConfig });
 
     const hideStyles = getHideStyles(base, c, sectionConfig);
     if (hideStyles) {
@@ -227,7 +373,7 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
     return card;
   };
 
-  const createSubButton = (c, options = {}) => {
+  const createSubButton = (c, options = {}, sectionConfig = {}) => {
     if (c?.object) {
       return c.object;
     }
@@ -251,8 +397,14 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
       if (cardAction) {
         base.tap_action = cardAction;
       }
+      // Same name policy as custom cards: a string name only (Bubble sub-buttons cannot take a HA name config).
+      base.name = getSubButtonName(c.entity, { sectionConfig });
     }
     const merged = { ...base, ...(options || {}) };
+    // An explicit `options.name` still wins; re-apply only when it left the name empty.
+    if (!merged.name && c?.entity) {
+      merged.name = getSubButtonName(c.entity, { sectionConfig });
+    }
     return merged;
   };
 
@@ -278,5 +430,7 @@ export function createBuildersApi(panelUrl, config, states = {}, templateApi = n
     createSeparatorCard,
     createSubButton,
     createGrid,
+    // The weather separator's `name: auto` uses the same resolution (label > section `name_parts` > entity name).
+    getSubButtonName,
   };
 }

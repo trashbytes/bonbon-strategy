@@ -1,3 +1,67 @@
+// Cache-busting contract same as `bonbon-strategy-templates.js`: the sibling is imported with the `hacstag` of the
+// resource URL; `bonbon-strategy.js` passes the tag in the fragment (`#`) so a marker never leaks into the module's
+// search params and a plain (un-tagged) static import never loads a second, possibly stale copy of the utils module.
+const resourceParams = new URL(import.meta.url).searchParams;
+const queryTag = resourceParams.get('hacstag');
+const fragmentTag = (() => {
+  const fragment = new URL(import.meta.url).hash.slice(1);
+  return fragment.startsWith('hacstag=') ? decodeURIComponent(fragment.slice('hacstag='.length)) : null;
+})();
+const hacstag = queryTag && queryTag !== 'undefined' ? queryTag : fragmentTag;
+
+// Same as `bonbon-strategy-templates.js`: import the sibling with the `hacstag` (fragment carries it when the
+// importing module was loaded through a hash URL), never untagged while a tag is known.
+const { parseNameParts } = await import(
+  hacstag ? `./bonbon-strategy-utils.js?hacstag=${hacstag}` : './bonbon-strategy-utils.js'
+);
+
+// Key on `hass` for the set of name warnings already logged; `Symbol.for` keeps it stable even if the module is
+// loaded twice with different `hacstag` values, and non-string keys are never serialised or enumerated.
+const NAME_WARNINGS = Symbol.for('bonbon.nameWarnings');
+
+// Splits the part list of a `name_<parts>` (or `bonbon_name_<parts>`) label with the shared `parseNameParts`
+// tokenizer. Returns null when the label is not a name label at all, and false when it looks like one but cannot be
+// tokenised (`name_foo`, `name_`, `name_entity_unknown`), so the caller can warn and ignore it.
+function parseNameLabel(label) {
+  if (typeof label !== 'string') {
+    return null;
+  }
+  const match = label.match(/^(?:bonbon_)?name_(.*)$/);
+  if (!match) {
+    return null;
+  }
+  return parseNameParts(match[1]);
+}
+
+// Picks the name label override for an entity: entity labels win over device labels, the first match in list order
+// within each group. Warns once per invalid label; warns when several labels match at all.
+function getNameLabelConfig(updatedEntity, entityLabels, deviceLabels, warn) {
+  const matches = [];
+  [...entityLabels, ...deviceLabels].forEach((label) => {
+    const parsed = parseNameLabel(label);
+    if (parsed === false) {
+      warn(
+        `🍬 Bonbon Strategy: ignoring invalid name label "${label}" ` +
+          '(unknown part; use parent_device, device, area, floor, entity)',
+      );
+    } else if (parsed) {
+      matches.push({ label, config: parsed });
+    }
+  });
+  if (!matches.length) {
+    return null;
+  }
+  if (matches.length > 1) {
+    warn(
+      `🍬 Bonbon Strategy: several name labels on "${updatedEntity.entity_id}" (${matches
+        .map((m) => m.label)
+        .sort()
+        .join(', ')}); using "${matches[0].label}"`,
+    );
+  }
+  return matches[0].config;
+}
+
 export function createEntityApi(ctx = {}) {
   const context = {
     entities: ctx.entities || {},
@@ -5,13 +69,54 @@ export function createEntityApi(ctx = {}) {
     devices: ctx.devices || {},
     floors: ctx.floors || {},
     areas: ctx.areas || {},
+    hass: ctx.hass || null,
+    formatEntityName: ctx.formatEntityName || null,
   };
 
-  function prepareEntities(entities, states, devices, floors, areas) {
+  // Capability-detect the HA 2026.11+ name formatter; older frontends fall back to the legacy friendly_name chain.
+  // `hass` (or a bound `formatEntityName`) may come from the context or from the trailing argument of the runtime
+  // `:hide()` resolve calls.
+  const resolveFormatter = (hassOrFormatter) => {
+    if (typeof hassOrFormatter === 'function') {
+      return hassOrFormatter;
+    }
+    if (hassOrFormatter && typeof hassOrFormatter.formatEntityName === 'function') {
+      return (stateObj, nameConfig) => hassOrFormatter.formatEntityName(stateObj, nameConfig);
+    }
+    if (typeof context.formatEntityName === 'function') {
+      return context.formatEntityName;
+    }
+    if (context.hass && typeof context.hass.formatEntityName === 'function') {
+      return (stateObj, nameConfig) => context.hass.formatEntityName(stateObj, nameConfig);
+    }
+    return null;
+  };
+
+  function prepareEntities(entities, states, devices, floors, areas, hassOrFormatter) {
     context.states = states || context.states;
     context.devices = devices || context.devices;
     context.floors = floors || context.floors;
     context.areas = areas || context.areas;
+    if (hassOrFormatter && typeof hassOrFormatter.formatEntityName === 'function') {
+      context.hass = hassOrFormatter;
+    }
+    const formatEntityName = resolveFormatter(hassOrFormatter);
+    // Warn once per distinct name problem across the whole dashboard generation: `resolveEntities` re-prepares the
+    // entity registry on every call and the template matcher builds a fresh entity API per selector, so the seen-set
+    // is anchored on `hass` (a non-enumerable symbol, so never serialised and dropped with the `hass` object).
+    const hassObj = hassOrFormatter && typeof hassOrFormatter.formatEntityName === 'function' ? hassOrFormatter : context.hass;
+    let warnings;
+    if (hassObj) {
+      warnings = hassObj[NAME_WARNINGS] ??= new Set();
+    } else {
+      warnings = (context.warnings ??= new Set());
+    }
+    const warnOnce = (message) => {
+      if (!warnings.has(message)) {
+        warnings.add(message);
+        console.warn(message);
+      }
+    };
     return Object.keys(entities).reduce((acc, entity_id) => {
       const originalEntity = entities[entity_id];
       const device = context.devices?.[originalEntity?.device_id];
@@ -21,10 +126,51 @@ export function createEntityApi(ctx = {}) {
       const floor_name = context.floors?.[floor_id]?.name;
       const device_name = device?.name || '';
       const device_id = device?.id || '';
-      const name =
-        context.states?.[originalEntity.entity_id]?.attributes?.friendly_name ||
-        originalEntity.name ||
-        originalEntity.entity_id;
+      const stateObj = context.states?.[originalEntity.entity_id];
+      const legacyName =
+        stateObj?.attributes?.friendly_name || originalEntity.name || originalEntity.entity_id;
+
+      const entityLabels = originalEntity?.labels || [];
+      const deviceLabels = device?.labels || [];
+      const labels = [...entityLabels, ...deviceLabels];
+
+      let name = legacyName;
+      let entityName = originalEntity.name || originalEntity.original_name || entity_id;
+      let nameConfig = null;
+
+      if (formatEntityName) {
+        const labelConfig = getNameLabelConfig(
+          { entity_id: originalEntity.entity_id },
+          entityLabels,
+          deviceLabels,
+          warnOnce,
+        );
+        if (stateObj) {
+          if (labelConfig) {
+            nameConfig = labelConfig;
+            name = formatEntityName(stateObj, labelConfig);
+          } else {
+            name = formatEntityName(stateObj);
+          }
+          // The entity's own name part, independent of the `name_*` label override.
+          entityName = formatEntityName(stateObj, { type: 'entity' }) || entityName;
+        } else if (labelConfig) {
+          // Without a state there is nothing to format: keep the legacy chain so the card still has a display name
+          // and the label config stays on the entity for the builder.
+          nameConfig = labelConfig;
+        }
+      } else if (
+        [...entityLabels, ...deviceLabels].some((l) => {
+          const parsed = parseNameLabel(l);
+          return parsed !== null;
+        })
+      ) {
+        warnOnce(
+          '🍬 Bonbon Strategy: name labels (`name_*`) need a current Home Assistant with entity name formatting; ' +
+            'ignoring them',
+        );
+      }
+
       const updatedEntity = {
         ...originalEntity,
         area_id: area_id,
@@ -34,14 +180,16 @@ export function createEntityApi(ctx = {}) {
         device: device_name,
         device_id: device_id,
         name: name,
-        labels: [...(originalEntity?.labels || []), ...(device?.labels || [])],
+        entity_name: entityName,
+        labels: labels,
+        nameConfig: nameConfig,
       };
       if (updatedEntity.area_id) {
         updatedEntity.floor_id = context.areas?.[updatedEntity.area_id]?.floor_id;
       }
       updatedEntity.hasLabel = function (label) {
-        const labels = [label, `bonbon_${label}`];
-        if (updatedEntity.labels?.some((l) => labels.includes(l))) return true;
+        const accepted = [label, `bonbon_${label}`];
+        if (updatedEntity.labels?.some((l) => accepted.includes(l))) return true;
         return false;
       };
       acc[entity_id] = updatedEntity;
@@ -186,8 +334,29 @@ export function createEntityApi(ctx = {}) {
     return [...withOrder, ...groupedObjects];
   }
 
-  function resolveEntities(c, sectionConfig = {}, viewScope = '', entities, states, devices, floors, areas) {
-    context.entities = entities ? { ...context.entities, ...prepareEntities(entities) } : context.entities;
+  // The trailing argument of the runtime `:hide()` resolve calls may be a bound formatter or the current `hass`;
+  // `hass.entities/...` are still read from the positional arguments as before.
+  const refreshEntities = (entities, states, devices, floors, areas, hassOrFormatter) => {
+    if (entities) {
+      context.entities = {
+        ...context.entities,
+        ...prepareEntities(entities, states, devices, floors, areas, hassOrFormatter),
+      };
+    }
+  };
+
+  function resolveEntities(
+    c,
+    sectionConfig = {},
+    viewScope = '',
+    entities,
+    states,
+    devices,
+    floors,
+    areas,
+    hassOrFormatter,
+  ) {
+    refreshEntities(entities, states, devices, floors, areas, hassOrFormatter);
     context.states = states || context.states;
     context.devices = devices || context.devices;
     context.floors = floors || context.floors;
@@ -489,8 +658,18 @@ export function createEntityApi(ctx = {}) {
     );
   }
 
-  function resolveEntity(c, sectionConfig = {}, viewScope = '', entities, states, devices, floors, areas) {
-    context.entities = entities ? { ...context.entities, ...prepareEntities(entities) } : context.entities;
+  function resolveEntity(
+    c,
+    sectionConfig = {},
+    viewScope = '',
+    entities,
+    states,
+    devices,
+    floors,
+    areas,
+    hassOrFormatter,
+  ) {
+    refreshEntities(entities, states, devices, floors, areas, hassOrFormatter);
     context.states = states || context.states;
     context.devices = devices || context.devices;
     context.floors = floors || context.floors;

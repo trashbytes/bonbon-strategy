@@ -1,10 +1,10 @@
-// The Mini Graph card used for labelled and section-scoped sensor cards.
+// The Mini Graph card used for labelled and section-scoped sensor cards. No `name`: custom cards get the entity's
+// computed display name from the builder.
 export const miniGraphCardTemplate = {
   type: 'custom:mini-graph-card',
   height: 56,
   entities: [{ entity: 'entity.entity_id', show_line: false }],
   show: { points: false, labels: false, labels_secondary: false },
-  name: 'entity.name',
 };
 
 export const defaultConfig = {
@@ -31,7 +31,6 @@ export const defaultConfig = {
     use_accent_color: true,
     button_action: { tap_action: { action: 'more-info' } },
     entity: 'entity.entity_id',
-    name: 'entity.name',
   },
   // Card variants matched per entity: later keys win, so generic selectors come first and label/attribute-specific
   // variants follow their generic key. `*` stays last as the fallback, an empty variant is a plain card_defaults card.

@@ -23,11 +23,14 @@ const {
   findDeprecatedOptions,
   trackSliderValueContrast,
 } = await import(`./bonbon-strategy-utils.js?hacstag=${cacheTag}`);
-const { createBuildersApi } = await import(`./bonbon-strategy-builders.js?hacstag=${cacheTag}`);
 const { createTemplateApi, mergeCardVariants } = await import(`./bonbon-strategy-templates.js?hacstag=${cacheTag}`);
 
 const { createStylesApi } = await import(`./bonbon-strategy-styles.js?hacstag=${cacheTag}`);
-const { createEntityApi } = await import(`./bonbon-strategy-entities.js?hacstag=${cacheTag}`);
+// The builders and entities modules import `bonbon-strategy-utils.js` themselves and need the same `hacstag` for it.
+// A `#` fragment carries the tag across the import boundary without leaking into the module URL's query params.
+const withTagMarker = (url) => `${url}#hacstag=${encodeURIComponent(cacheTag)}`;
+const { createBuildersApi } = await import(withTagMarker(`./bonbon-strategy-builders.js?hacstag=${cacheTag}`));
+const { createEntityApi } = await import(withTagMarker(`./bonbon-strategy-entities.js?hacstag=${cacheTag}`));
 
 // Slider cards invert their value readout while the fill runs underneath it (see bubbleGlobal).
 trackSliderValueContrast();
@@ -372,6 +375,7 @@ export class BonbonStrategy {
       states: hass.states,
       floors: hass.floors,
       areas: hass.areas,
+      hass: hass,
     });
 
     const entities = prepareEntities(hass.entities, hass.states, hass.devices, hass.floors, hass.areas);
@@ -429,10 +433,18 @@ export class BonbonStrategy {
             states: hass.states,
             floors: hass.floors,
             areas: hass.areas,
+            hass: hass,
           }).resolveEntities(selector, sectionConfig || {}, ''),
       );
-      const { createButtonCard, createSeparatorCard, createGrid, createSubButton, isTogglableEntity, hasBinaryState } =
-        createBuildersApi(panelUrl, config, hass.states, templateApi);
+      const {
+        createButtonCard,
+        createSeparatorCard,
+        createGrid,
+        createSubButton,
+        getSubButtonName,
+        isTogglableEntity,
+        hasBinaryState,
+      } = createBuildersApi(panelUrl, config, hass.states, templateApi, hass);
 
       const styles = getStyles();
       const cssVars = getVariables();
@@ -560,21 +572,27 @@ export class BonbonStrategy {
             const lightSubButtons = subButtonLights
               .map((c) =>
                 ['off', 'on'].map((state) =>
-                  createSubButton(c, {
-                    icon: sectionConfig.sub_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
-                    tap_action: {
-                      action: 'call-service',
-                      service: 'light.turn_' + state,
-                      target: {
-                        entity_id: subButtonLights.map((light) => light.entity.entity_id),
+                  createSubButton(
+                    c,
+                    {
+                      icon: sectionConfig.sub_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
+                      tap_action: {
+                        action: 'call-service',
+                        service: 'light.turn_' + state,
+                        target: {
+                          entity_id: subButtonLights.map((light) => light.entity.entity_id),
+                        },
                       },
                     },
-                  }),
+                    sectionConfig,
+                  ),
                 ),
               )
               .flat();
 
-            const otherSubButtons = subButtonOtherEntities.map((c) => createSubButton(c)).filter(Boolean);
+            const otherSubButtons = subButtonOtherEntities
+              .map((c) => createSubButton(c, {}, sectionConfig))
+              .filter(Boolean);
 
             const subButtons = lightSubButtons.length
               ? [lightSubButtons, otherSubButtons].filter((group) => group.length).map((group) => ({ group }))
@@ -602,6 +620,7 @@ export class BonbonStrategy {
                     {
                       fill_width: false,
                     },
+                    sectionConfig,
                   );
                 }
               })
@@ -839,16 +858,20 @@ export class BonbonStrategy {
                 const separatorLightButtons = separatorLights
                   .map((c) =>
                     ['off', 'on'].map((state) =>
-                      createSubButton(c, {
-                        icon: sectionConfig.separator_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
-                        tap_action: {
-                          action: 'call-service',
-                          service: 'light.turn_' + state,
-                          target: {
-                            entity_id: separatorLights.map((light) => light.entity.entity_id),
+                      createSubButton(
+                        c,
+                        {
+                          icon: sectionConfig.separator_combine_lights == 'always' ? 'mdi:lightbulb-group' : '',
+                          tap_action: {
+                            action: 'call-service',
+                            service: 'light.turn_' + state,
+                            target: {
+                              entity_id: separatorLights.map((light) => light.entity.entity_id),
+                            },
                           },
                         },
-                      }),
+                        sectionConfig,
+                      ),
                     ),
                   )
                   .flat();
@@ -865,6 +888,7 @@ export class BonbonStrategy {
                             show_state: false,
                           }
                         : {},
+                      sectionConfig,
                     ),
                   )
                   .filter(Boolean);
@@ -883,7 +907,11 @@ export class BonbonStrategy {
                     );
                   }
                   if (sectionConfig.name == 'auto') {
-                    sectionConfig.name = separatorSubEntities?.[0]?.entity?.name || 'Weather';
+                    const separatorEntity = separatorSubEntities?.[0]?.entity;
+                    // Same resolution as cards and sub-buttons: `name_*` label > section `name_parts` > entity name.
+                    sectionConfig.name = separatorEntity
+                      ? getSubButtonName(separatorEntity, { sectionConfig }) || 'Weather'
+                      : 'Weather';
                   }
                 }
                 section.cards.push(

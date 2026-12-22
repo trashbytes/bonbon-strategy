@@ -57,7 +57,68 @@ Lights that report dimming support are rendered as Bubble Card sliders, all othe
 
 You can add the label `graph` to render the entity using Mini Graph Card instead of Bubble Card (if installed).
 
-You can add the prefix `bonbon_` to any of these labels in case it interferes with your setup.
+### Entity names
+
+Card names follow Home Assistant's composed entity display names (HA 2026.11+): by default the name is the HA
+display name (`parent_device`, `device` and the entity's own name, joined by spaces, as configured in the entity
+registry). Built-in Home Assistant cards like `weather-forecast` resolve the name live in HA; custom cards (Bubble
+Card, Mini Graph, any `custom:` card) only take a string, so they get a snapshot computed when the dashboard is
+generated. On an older Home Assistant without the composed-name formatter the legacy `friendly_name` is used.
+
+Add a label to the entity (or its device) to override the part composition. The parts after `name_` are combined with
+underscores in the order you want them shown:
+
+| Label | Parts |
+| --- | --- |
+| `name_entity` | the entity's own name only |
+| `name_device_entity` | device name and entity name |
+| `name_area_entity` | area name and entity name |
+| `name_floor_area_device_entity` | floor, area, device and entity name |
+| `name_area_device` | area and device name (no entity name) |
+
+Available parts in a name label: `parent_device`, `device`, `area`, `floor`, `entity` (a `{ type: 'text', text: '...' }`
+part is available in `card_variants`, see below). If several name labels match (entity labels win over device labels,
+and the first one in list order within each), the first is used and a warning is logged to the console. A label
+whose parts cannot be tokenised is ignored with a console warning. On an older Home Assistant name labels are
+ignored.
+
+**Section `name_parts`.** Instead of labelling every entity, a section can set the name composition for all its
+cards with the `name_parts` option. It accepts the same parts in three equivalent forms:
+
+```yaml
+views:
+  bonbon_area:
+    sections:
+      bonbon_lights:
+        name_parts: entity # single token
+      my_sensors:
+        name_parts: area_device_entity # underscore-separated tokens
+      my_other_section:
+        name_parts: [area, device, entity] # array of tokens
+      my_default_section:
+        name_parts: false # off, use the HA default
+```
+
+The parts are combined in the order written, exactly like a `name_<parts>` label: `parent_device`, `device`, `area`,
+`floor`, `entity`. A value with an unknown part is ignored with one console warning naming the offending value (it
+then behaves as if `name_parts` were not set). On an older Home Assistant without the composed-name formatter,
+section `name_parts` and labels have no effect and the legacy `friendly_name` is used.
+
+**Name precedence** for every card, sub-button and the `name: auto` weather separator title:
+
+1. an explicit `name` in the matching `card_variants` entry (or the card's YAML) — always wins;
+2. a `name_*` / `bonbon_name_*` label on the entity or its device (`name_entity` etc.);
+3. the section's `name_parts` option;
+4. Home Assistant's default name (`parent_device`, `device` and the entity name, as HA composes it).
+
+Built-in HA cards take the name config array of steps 2 and 3 as-is so HA resolves it live; custom cards and
+sub-buttons (strings only) get it converted with `hass.formatEntityName` at generate time (falling back to the
+entity's prepared display name when no state or formatter is available).
+
+Entity sorting is not affected by `name_parts` or name labels — `entity.name` stays the label/HA-default display name.
+
+You can add the prefix `bonbon_` to any of these labels (including the `name_<parts>` ones) in case they interfere
+with your setup.
 
 ## Dependencies
 
@@ -185,7 +246,6 @@ strategy:
         tap_action:
           action: more-info
       entity: entity.entity_id
-      name: entity.name
 
     # Card variants: entity selector -> what differs from `card_defaults`
     card_variants:
@@ -219,9 +279,10 @@ strategy:
             min_columns: 1 # minimum columns when rendering
             max_columns: 2 # maximum columns when rendering
             separator_buttons: null # buttons to add to a separator
+            name_parts: [area, device, entity] # compose card names of this section from these parts (# `entity`, `area`, `floor`, `device`, `parent_device`; e.g. `entity` or `area_entity`; `false` = HA default)
             show_graphs: false # deprecated, use a `[section=...]` variant instead
             show_forecast: false # deprecated, use a `[section=...]` variant instead
-            prefix: false # name prefix, useful for "Ceiling light" etc., which you may have tons of ('area' | 'floor' | 'device' | false)
+            prefix: false # deprecated, mapped to `name_parts` automatically (still works until v4.0.0)
             cards: # cards and entities
               - entity_id
               - light.*
@@ -329,8 +390,8 @@ built-in, hard-coded card construction: weather forecasts, graphs and Bubble Car
 exactly one map: variants that should only apply in one view or section say so in the selector with `[view=...]`
 or `[section=...]`.
 
-`card_defaults` holds what every Bubble Card shares — `type`, `card_type`, `button_type`, `entity`, `name` and
-the default `more-info` button action — so a variant only lists what differs from it:
+`card_defaults` holds what every Bubble Card shares — `type`, `card_type`, `button_type`, `entity` and the default
+`more-info` button action — so a variant only lists what differs from it:
 
 ```yaml
 card_defaults:
@@ -343,7 +404,6 @@ card_defaults:
     tap_action:
       action: more-info
   entity: entity.entity_id
-  name: entity.name
 
 card_variants:
   # lights only differ in the button type and the toggle action ...
@@ -370,7 +430,35 @@ card_variants:
     entities:
       - entity: entity.entity_id
         show_line: false
-    name: entity.name
+```
+
+**Names.** No `name` is shipped in `card_defaults` or in the card variants: a card without a `name` gets a name by
+the rules below. Set `name` in a variant to override that per card:
+
+- A **string** works on every card type (placeholders are resolved as usual) and is used verbatim. On a custom card
+  it is the displayed name; on a built-in card HA shows it as the card title.
+- A **Home Assistant name config** — one part `{ type: 'entity' | 'device' | 'parent_device' | 'area' | 'floor' }` or
+  `{ type: 'text', text: '...' }`, or an array of such parts — is only passed through to built-in HA cards
+  (everything whose `type` does not start with `custom:`, e.g. `weather-forecast`), which resolve it live in HA.
+  Custom cards (Bubble Card, Mini Graph or any other `custom:` card) cannot take a name config; the parts are
+  joined into a string snapshot with `hass.formatEntityName` when the dashboard is generated.
+- If a variant sets no `name`: a `name_*` label on the entity (or its device) wins, then the section's `name_parts`
+  option; a built-in card passes that config through for HA to resolve live, a custom card shows the composition
+  formatted into a string at generate time; with neither, built-in cards show HA's default composed name and custom
+  cards the entity's composed display name.
+
+```yaml
+card_variants:
+  'weather.*[section=bonbon_weather]':
+    type: weather-forecast
+    entity: entity.entity_id
+    name:
+      - type: area
+      - type: entity
+  'light.*[section=my_custom_section]':
+    type: custom:bubble-card
+    card_type: button
+    name: 'Ceiling' # custom cards: a string only
 ```
 
 **Icon and button actions.** A Bubble Card button has two action targets: the icon and the card body. The card
@@ -412,11 +500,13 @@ A user variant with the same selector key as a shipped one is deep-merged over i
 | Placeholder | Resolves to |
 | --- | --- |
 | `entity.entity_id` | the entity ID |
-| `entity.name` | the friendly name |
+| `entity.name` | the entity's Home Assistant display name (composed name, or the `name_*` label composition; legacy `friendly_name` on older HA) |
+| `entity.entity_name` | the entity's own name part (the entity name alone, without device/area/floor) |
 | `entity.area`, `entity.area_id` | the area name and ID |
 | `entity.floor`, `entity.floor_id` | the floor name and ID |
 | `entity.device`, `entity.device_id` | the device name and ID |
 | `entity.labels` | the entity and device labels |
+| `entity.attributes.friendly_name` | the raw legacy `friendly_name` attribute of the current state |
 | `entity.attributes.<attribute>` | any attribute of the current state, e.g. `entity.attributes.brightness` (resolves to `null` when the entity does not report it) |
 | `area.<attribute>` | the attribute of the area the card is rendered in, e.g. `area.temperature_entity_id`. It is read from the current area, never from the entity. In a view without an area (e.g. `bonbon_home`) it resolves to `undefined`, so the key is dropped |
 
@@ -441,7 +531,6 @@ card_variants:
     entities:
       - entity: entity.entity_id
         show_line: false
-    name: entity.name
 ```
 
 The labels `graph`/`graphs`, `forecast`, `forecast_daily` and `forecast_hourly` keep working through the selectors of the shipped variants.
@@ -483,13 +572,28 @@ card_variants:
     type: custom:bubble-card
     card_type: cover
     entity: entity.entity_id
-    name: entity.name
     tap_action:
       action: more-info # this is what `icon: none` used to become on non-togglable entities
     button_action:
       tap_action:
         action: toggle # this is what `button: toggle` means for covers
 ```
+
+### Deprecated: section name prefix
+
+The section option `prefix` (`'area' | 'floor' | 'device' | false`) is deprecated in favour of `name_parts` and
+will be removed in v4.0.0. It is mapped automatically to `name_parts` in every section that sets it and has no
+`name_parts` of its own (an explicit `name_parts` always wins):
+
+| `prefix` value | mapped to `name_parts` |
+| --- | --- |
+| `area` | `[area, device, entity]` |
+| `floor` | `[floor, area, device, entity]` |
+| `device` | `[device, entity]` |
+| anything else / `false` | no mapping (ignored, as before — use `name_parts: false` to switch it off) |
+
+Use `name_parts` directly (e.g. `name_parts: entity` for the entity name only) or a `name_*` label on the entity
+instead.
 
 ### Deprecation notices
 
@@ -516,6 +620,7 @@ Currently deprecated:
 | `show_temperature` / `show_humidity` / `show_co2` | only `false` has an effect: delete the line and drop the entry (`area.temperature_entity_id`, `area.humidity_entity_id`, the CO2 selector) from `inline_buttons` (areas) resp. `cards` (environment). `true` is the shipped default, so the line can simply go |
 | `show_floor_lights_toggle` | `separator_combine_lights` with the same value; add `separator_buttons: false` when the old value was `false` |
 | `show_area_lights_toggle` | `sub_combine_lights` (areas view) or `separator_combine_lights` (lights section) with the same value; add `sub_buttons: false` resp. `separator_buttons: false` when it was `false` |
+| `prefix` (section option) | `name_parts` (e.g. `name_parts: entity`) — `prefix` is mapped automatically (`area` → `[area, device, entity]`, `floor` → `[floor, area, device, entity]`, `device` → `[device, entity]`); removed in v4.0.0 |
 
 The notice states the replacement per config entry and quotes the value you actually set — the option's value is
 read, so a `true` and a `false` line get different advice.
