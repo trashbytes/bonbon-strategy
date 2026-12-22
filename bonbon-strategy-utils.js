@@ -324,6 +324,67 @@ export function mergeDeep(target, ...sources) {
   }, base);
 }
 
+// Section fields that accept entity selectors.
+const SELECTOR_FIELDS = ['cards', 'separator_buttons', 'sub_buttons', 'inline_buttons'];
+const DEFAULT_SELECTOR = 'default';
+
+const hasDefaultSelector = (value) =>
+  value === DEFAULT_SELECTOR || (Array.isArray(value) && value.some((entry) => entry === DEFAULT_SELECTOR));
+
+function withoutDefaultSelector(value) {
+  if (value === DEFAULT_SELECTOR) {
+    return [];
+  }
+  return value.filter((entry) => entry !== DEFAULT_SELECTOR);
+}
+
+// Replaces the reserved selector `default` in the selector-bearing section fields with the shipped selector(s) of
+// the same view/section/field, so a built-in section can be extended without repeating its defaults. Runs on the
+// merged config before `upgradeConfig`, so legacy mappings still remove entries from the expanded default list.
+export function resolveDefaultSelectors(config, defaults) {
+  const views = isObject(config?.views) ? config.views : {};
+  Object.keys(views).forEach((viewKey) => {
+    const view = views[viewKey];
+    if (!isObject(view)) return;
+    const sections = isObject(view.sections) ? view.sections : {};
+    Object.keys(sections).forEach((sectionKey) => {
+      const section = sections[sectionKey];
+      if (!isObject(section)) return;
+      SELECTOR_FIELDS.forEach((field) => {
+        const value = section[field];
+        if (!hasDefaultSelector(value)) return;
+        const fallback = defaults?.views?.[viewKey]?.sections?.[sectionKey]?.[field];
+        if (fallback === undefined || fallback === null || fallback === false) {
+          console.warn(
+            `🍬 Bonbon Strategy: ignoring "default" in views.${viewKey}.sections.${sectionKey}.${field} — ` +
+              'this section has no shipped default for it.',
+          );
+          section[field] = withoutDefaultSelector(value);
+          return;
+        }
+        if (!Array.isArray(value)) {
+          section[field] = cloneValue(fallback);
+          return;
+        }
+        const expanded = [];
+        value.forEach((entry) => {
+          if (entry === DEFAULT_SELECTOR) {
+            if (Array.isArray(fallback)) {
+              expanded.push(...cloneValue(fallback));
+            } else {
+              expanded.push(cloneValue(fallback));
+            }
+          } else {
+            expanded.push(entry);
+          }
+        });
+        section[field] = expanded;
+      });
+    });
+  });
+  return config;
+}
+
 // Parts of a `name_<parts>` label / `name_parts` section option, longest first so `parent_device` is not split into
 // `parent` + `device`.
 const NAME_PART_TOKENS = ['parent_device', 'device', 'area', 'floor', 'entity'];

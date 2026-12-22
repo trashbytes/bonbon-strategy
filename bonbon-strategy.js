@@ -20,6 +20,7 @@ const {
   normalizeSectionColumn,
   applySectionColumns,
   upgradeConfig,
+  resolveDefaultSelectors,
   findDeprecatedOptions,
   trackSliderValueContrast,
 } = await import(`./bonbon-strategy-utils.js?hacstag=${cacheTag}`);
@@ -393,7 +394,7 @@ export class BonbonStrategy {
       // user override of `light.*` would also override the dimmable `light.*[...]` default. Precedence is
       // shipped defaults < deprecated section options < user variants.
       const { card_variants: userCardVariants, ...userConfigRest } = userConfig || {};
-      const config = upgradeConfig(mergeDeep(defaultConfig, userConfigRest));
+      const config = upgradeConfig(resolveDefaultSelectors(mergeDeep(defaultConfig, userConfigRest), defaultConfig));
       applySectionSugars(config, userCardVariants);
       config.card_variants = mergeCardVariants(config.card_variants, userCardVariants);
 

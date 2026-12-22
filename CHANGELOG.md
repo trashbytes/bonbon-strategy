@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### The `default` selector
+
+The reserved token `default` can now be used in the selector fields of a section (`cards`, `separator_buttons`,
+`sub_buttons`, `inline_buttons`) and is replaced at generate time with the shipped selector(s) of the same view,
+section and field — as a single value or spliced into a list. Built-in sections can therefore be extended without
+repeating their defaults. Only the exact token is replaced (selectors containing `default` stay untouched); in a
+section or field without a shipped default the token is dropped with one console warning. `card_variants` keys have
+no default and do not support the token.
+
 ## 3.1.0-beta.9 — 2026-12-22
 
 ### Area and floor labels
