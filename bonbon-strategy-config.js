@@ -258,6 +258,7 @@ export const defaultConfig = {
           hide_separator: false,
           min_columns: 1,
           max_columns: 3,
+          name_parts: 'entity',
           cards: [
             'area.temperature_entity_id',
             'area.humidity_entity_id',

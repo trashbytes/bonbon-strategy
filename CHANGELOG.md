@@ -31,6 +31,8 @@ carrying the entity's own name part. Older Home Assistant frontends fall back to
   `[floor, area, device, entity]`, `device` → `[device, entity]`; unknown values are left alone. The runtime prepend
   is gone, so no prefix is duplicated.
 - The runtime `:hide()` entity resolution receives the name formatter too, so runtime names match the generated ones.
+- The shipped `bonbon_environment` section sets `name_parts: entity`, so the climate sensor cards in area views show the
+  entity name only (e.g. `Temperatur`) instead of the device prefix.
 
 ### Combined lights keep other domains on the separator
 
