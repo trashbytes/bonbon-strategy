@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0-beta.9 — 2026-12-22
 
 ### Area and floor labels
 
