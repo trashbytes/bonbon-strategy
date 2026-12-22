@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0-beta.10 — 2026-12-22
 
 ### The `default` selector
 
