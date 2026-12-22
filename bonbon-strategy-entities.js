@@ -62,6 +62,38 @@ function getNameLabelConfig(updatedEntity, entityLabels, deviceLabels, warn) {
   return matches[0].config;
 }
 
+// Picks the registry id assigned through an `area_<id>` / `floor_<id>` label (or its `bonbon_` alias). Labels are
+// overrides like the other label features, so a matching label wins over the registry placement. Entity labels win
+// over device labels, the first match in list order wins, and an id missing from the registry is ignored with a
+// console warning.
+function getPlacementLabelId(entityId, labels, kind, registry, warn) {
+  const pattern = new RegExp(`^(?:bonbon_)?${kind}_(.+)$`);
+  const matches = [];
+  labels.forEach((label) => {
+    if (typeof label !== 'string') return;
+    const match = label.match(pattern);
+    if (!match) return;
+    const id = match[1];
+    if (!registry || !Object.prototype.hasOwnProperty.call(registry, id)) {
+      warn(`🍬 Bonbon Strategy: ignoring unknown ${kind} label "${label}" on "${entityId}"`);
+      return;
+    }
+    matches.push({ label, id });
+  });
+  if (!matches.length) {
+    return undefined;
+  }
+  if (matches.length > 1) {
+    warn(
+      `🍬 Bonbon Strategy: several ${kind} labels on "${entityId}" (${matches
+        .map((m) => m.label)
+        .sort()
+        .join(', ')}); using "${matches[0].label}"`,
+    );
+  }
+  return matches[0].id;
+}
+
 export function createEntityApi(ctx = {}) {
   const context = {
     entities: ctx.entities || {},
@@ -120,19 +152,27 @@ export function createEntityApi(ctx = {}) {
     return Object.keys(entities).reduce((acc, entity_id) => {
       const originalEntity = entities[entity_id];
       const device = context.devices?.[originalEntity?.device_id];
-      const area_id = originalEntity?.area_id || device?.area_id;
+      const entityLabels = originalEntity?.labels || [];
+      const deviceLabels = device?.labels || [];
+      const labels = [...entityLabels, ...deviceLabels];
+
+      // `area_<id>` / `floor_<id>` labels are overrides: they win over the registry placement (as labels do for
+      // names, colors, ordering and variants). Entity labels win over device labels, first match in list order.
+      const area_id =
+        getPlacementLabelId(entity_id, labels, 'area', context.areas, warnOnce) ||
+        originalEntity?.area_id ||
+        device?.area_id;
       const area_name = context.areas?.[area_id]?.name;
-      const floor_id = context.areas[area_id]?.floor_id;
+      const floor_id =
+        getPlacementLabelId(entity_id, labels, 'floor', context.floors, warnOnce) ||
+        context.areas?.[area_id]?.floor_id;
       const floor_name = context.floors?.[floor_id]?.name;
+
       const device_name = device?.name || '';
       const device_id = device?.id || '';
       const stateObj = context.states?.[originalEntity.entity_id];
       const legacyName =
         stateObj?.attributes?.friendly_name || originalEntity.name || originalEntity.entity_id;
-
-      const entityLabels = originalEntity?.labels || [];
-      const deviceLabels = device?.labels || [];
-      const labels = [...entityLabels, ...deviceLabels];
 
       let name = legacyName;
       let entityName = originalEntity.name || originalEntity.original_name || entity_id;
@@ -184,9 +224,6 @@ export function createEntityApi(ctx = {}) {
         labels: labels,
         nameConfig: nameConfig,
       };
-      if (updatedEntity.area_id) {
-        updatedEntity.floor_id = context.areas?.[updatedEntity.area_id]?.floor_id;
-      }
       updatedEntity.hasLabel = function (label) {
         const accepted = [label, `bonbon_${label}`];
         if (updatedEntity.labels?.some((l) => accepted.includes(l))) return true;

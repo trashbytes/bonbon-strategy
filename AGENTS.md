@@ -34,7 +34,7 @@ Local-only in use (never loaded by a HACS install): `bonbon-strategy-loader.js` 
 
 1. `generate(userConfig, hass)` is called. It stores a per-dashboard global namespace `window.bonbon[hass.panelUrl]`, exposing `resolveEntity` / `resolveEntities` (used by runtime `:hide()` styles).
 2. Config = `upgradeConfig(mergeDeep(defaultConfig, userConfigRest))`, with `card_variants` removed from the user config first (`card_defaults` stays in, so a user override deep-merges over the shipped skeleton). Card variants are merged by selector key (`mergeCardVariants`), not deep-merged into the selector strings, so a user override of `light.*` does not also override the dimmable `light.*[...]` default. Precedence is shipped defaults < deprecated section options < user variants: `applySectionSugars` writes the `[section=...]` entries of the global map (it may overwrite a shipped default but never a user variant), then `mergeCardVariants` folds the user's variants in last. At card build time `applyCardDefaults` merges `card_defaults` under the matched variant.
-3. `createEntityApi` is built from `hass.entities/states/devices/floors/areas`; `prepareEntities` flattens device → area → floor and merges device labels onto entities.
+3. `createEntityApi` is built from `hass.entities/states/devices/floors/areas`; `prepareEntities` flattens device → area → floor and merges device labels onto entities. `area_<area_id>` / `floor_<floor_id>` labels (and the `bonbon_` alias) override that placement: label first (entity before device, first match), then registry area, then the area's floor.
 4. Area colors are computed and written as CSS variables (`--area-<id>-{light,medium,shade}-color`) for light and dark; `observeDarkMode` swaps variables on `<html>`.
 5. `bonbon_home` is expanded: `bonbon_areas` is replaced by one section per floor (`bonbon_floor_<floor_id>`), each containing one area card per area. Areas without a floor — and areas pointing at a floor that no longer exists — land in the synthetic `bonbon_floor__areas` section.
 6. `bonbon_area` is expanded into a **subview per area** (`bonbon_area_<area_id>`). The area cards on the home view navigate into these subviews, so a disabled `bonbon_area` view renders them without an action instead of linking to a missing view.
@@ -77,7 +77,7 @@ Parsed in `resolveEntities` (`bonbon-strategy-entities.js`):
 
 ### Labels used by the code
 
-`favorite`, `hidden`, `nightlight`, `graph`/`graphs`, `forecast`, `forecast_daily`, `forecast_hourly`, `order_<n>` (and scoped `order_<view>_<section>_<n>` etc.), `color_<hex>` (areas), `name_<parts>` (name composition, see below). Each supports a `bonbon_`-prefixed alias via `entity.hasLabel()`.
+`favorite`, `hidden`, `nightlight`, `graph`/`graphs`, `forecast`, `forecast_daily`, `forecast_hourly`, `order_<n>` (and scoped `order_<view>_<section>_<n>` etc.), `color_<hex>` (areas), `name_<parts>` (name composition, see below), `area_<area_id>` and `floor_<floor_id>` (placement overrides, see "Entity selectors" / README). Each supports a `bonbon_`-prefixed alias via `entity.hasLabel()`; the raw regexes for `name_*`, `color_*`, `area_*` and `floor_*` accept the prefix themselves.
 
 ## Entity names
 

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Area and floor labels
+
+Entities without a room can now be placed with labels: `area_<area_id>` puts an entity into an area (its floor
+follows the area) and `floor_<floor_id>` puts it on a floor without an area. Both accept the `bonbon_` prefix and
+work wherever placement is resolved (floor separators on the home view, area scoping, area views). Labels are
+overrides and win over the registry assignment; entity labels win over device labels and the first matching label
+wins. An id missing from the registry is ignored with one console warning, and several matching labels are reported
+once with the one that is used.
+
 ## 3.1.0-beta.8 — 2026-12-22
 
 ### Home Assistant naming with name labels

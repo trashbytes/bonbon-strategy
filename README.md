@@ -117,6 +117,22 @@ entity's prepared display name when no state or formatter is available).
 
 Entity sorting is not affected by `name_parts` or name labels — `entity.name` stays the label/HA-default display name.
 
+### Area and floor labels
+
+Assign an entity to an area or a floor with a label instead of (or overriding) the Home Assistant registry — useful
+for entities that belong on a floor separator or in an area view without being assigned to a room:
+
+| Label | Effect |
+| --- | --- |
+| `area_<area_id>` | places the entity in that area; its floor follows the area unless a floor label overrides it |
+| `floor_<floor_id>` | places the entity on that floor without an area |
+| `bonbon_area_<area_id>`, `bonbon_floor_<floor_id>` | the `bonbon_`-prefixed aliases |
+
+Labels are overrides, as they are for names, colors and ordering: a matching label wins over the area/floor the
+registry assigns (entity labels win over device labels, the first matching label in list order wins). A floor label
+also wins over the floor derived from the area. The `<id>` must be an existing area/floor id; an unknown id is
+ignored with one console warning, and several matching labels are reported once with the label that is used.
+
 You can add the prefix `bonbon_` to any of these labels (including the `name_<parts>` ones) in case they interfere
 with your setup.
 
