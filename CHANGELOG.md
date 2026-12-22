@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 3.1.0-beta.8 — 2026-12-22
 
 ### Home Assistant naming with name labels
