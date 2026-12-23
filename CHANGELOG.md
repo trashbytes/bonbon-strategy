@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.1.0-beta.11 — 2026-12-23
 
 ### Combined lights right and correct sub-button states
 
