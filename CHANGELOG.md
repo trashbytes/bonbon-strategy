@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Combined lights right and correct sub-button states
+
+- Combined light toggles now sit at the right end of the sub-button row on separators and area cards, after every
+  other domain's buttons (the light group keeps its `g_main_0` scope, a flex `order` moves it visually).
+- Separator sub-buttons only use the accent colour for their own active state: a switch or button helper that is off
+  no longer turns accent-coloured just because another sub-button in the same separator is on.
+- Area-card sub-buttons of other domains no longer inherit white text from an active combined-light group; the
+  light-only colour rule now sits in the combined-light styles.
+
 ## 3.1.0-beta.10 — 2026-12-22
 
 ### The `default` selector

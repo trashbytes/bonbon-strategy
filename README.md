@@ -53,7 +53,7 @@ To sort entities in several different views and/or sections independently and di
 
 You can add the label `nightlight` to lights to exclude them from area and floor toggles.
 
-Lights that report dimming support are rendered as Bubble Card sliders, all other lights as toggles. Dimming support is read from the light's `supported_color_modes`, so it also works while the light is off. Custom YAML cards keep their own `button_type`.
+Lights that report dimming support are rendered as Bubble Card sliders, all other lights as toggles. Dimming support is read from the light's `supported_color_modes`, so it also works while the light is off. Custom YAML cards keep their own `button_type`. Combined light toggles are placed at the right end of a separator or area-card sub-button row, after any other domain's buttons.
 
 You can add the label `graph` to render the entity using Mini Graph Card instead of Bubble Card (if installed).
 

@@ -152,11 +152,6 @@ export function createStylesApi(panelUrl, config) {
       }
     `;
     const bubbleAreaBase = css`
-      .bubble-sub-button-container.fixed-top:has([data-group-id='g_main_0'] .background-on)
-        [data-group-id='g_main_0']
-        .bubble-sub-button {
-        color: #fff !important;
-      }
       .fixed-top .bubble-sub-button-container {
         margin-top: 8px;
       }
@@ -220,13 +215,17 @@ export function createStylesApi(panelUrl, config) {
       }
     `;
     const separatorLightsSubButtonBase = css`
+      .bubble-sub-button-container [data-group-id='g_main_0'] {
+        order: 1;
+      }
       [data-group-id='g_main_0'] .bubble-sub-button {
         background-color: ${cssValue('card-background')};
         box-shadow: 0 2px 6px rgba(0, 0, 0, ${cssValue('sub-button-shadow-opacity')});
       }
     `;
-    // `g_main_0` is the combined-light sub-button group the strategy emits; separator buttons of other domains
-    // live in a following group, so every lights rule below is scoped to `g_main_0` (also in `:has()`).
+    // The combined-light sub-button group is emitted first (g_main_0); separator buttons of other domains live in
+    // a following group. A flex `order` moves the light group visually to the right end, while every lights rule
+    // below still scopes to g_main_0 (also in :has()).
     // Hover rule shared by `bubbleAreaSubButtonDefault` and `bubbleAreaSubButtonAlways`; like every area sub-button
     // rule it targets the combined-light group `g_main_0` only, so sub-buttons of other domains keep their own look.
     const areaSubButtonHover = css`
@@ -236,6 +235,13 @@ export function createStylesApi(panelUrl, config) {
         [data-group-id='g_main_0']
         .bubble-sub-button {
         background: var(--area-shade-color) !important;
+      }
+    `;
+    // Same visual right-hand placement for combined lights in area-card sub-buttons: the group is still g_main_0 in
+    // the DOM, the flex order moves it past the other domain group.
+    const areaLightSubButtonOrder = css`
+      .bubble-sub-button-container.fixed-top [data-group-id='g_main_0'] {
+        order: 1;
       }
     `;
     const styles = {
@@ -416,7 +422,7 @@ export function createStylesApi(panelUrl, config) {
           background-color: var(--ha-card-background, var(--card-background-color, #fff));
           box-shadow: 0 2px 6px rgba(0, 0, 0, ${cssValue('sub-button-shadow-opacity')});
         }
-        .bubble-sub-button-container:has(.background-on) .bubble-sub-button {
+        .bubble-sub-button.background-on[class] {
           color: #fff;
           background-color: var(--bubble-default-color);
         }
@@ -452,6 +458,7 @@ export function createStylesApi(panelUrl, config) {
         `,
       bubbleAreaBase,
       bubbleAreaSubButtonDefault: css`
+        ${areaLightSubButtonOrder}
         .bubble-sub-button-container.fixed-top:has([data-group-id='g_main_0'] .background-on)
           [data-group-id='g_main_0']
           .bubble-sub-button {
@@ -470,6 +477,7 @@ export function createStylesApi(panelUrl, config) {
         ${hideInactive(`.bubble-sub-button-container.fixed-top [data-group-id='g_main_0']`, '.background-on')}
       `,
       bubbleAreaSubButtonAlways: css`
+        ${areaLightSubButtonOrder}
         .bubble-sub-button-container.fixed-top [data-group-id='g_main_0'] .bubble-sub-button,
         .bubble-sub-button-container.fixed-top:not(:has([data-group-id='g_main_0'] .background-on))
           [data-group-id='g_main_0']
